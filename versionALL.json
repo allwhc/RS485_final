@@ -1,0 +1,94 @@
+{
+  "boot_schemes": {
+    "default": {
+      "name": "Default 4MB",
+      "bootloader": "bootloader.bin",
+      "partitions": "partitions.bin",
+      "boot_app0": "boot_app0.bin",
+      "app_offset": "0x10000"
+    }
+  },
+  "devices": {
+    "1": {
+      "name": "SenseFlow Smart Plug Standard",
+      "latest": "1.0.4",
+      "changelog": "RTC Auto Sync",
+      "type": "esp32",
+      "boot_scheme": "default",
+      "about": "Great Devices for Water Tanks",
+      "setupVideos": "How to setup Device#https://www.youtube.com/watch?v=i_EjUusEQb8|Quick Setup#https://www.youtube.com/shorts/WFRfUawO4ik"
+    },
+    "2": {
+      "name": "SenseFlow SmartPlug Prime+",
+      "latest": "2.0.5",
+      "changelog": "New Extended Range support",
+      "type": "esp32",
+      "versions": {
+        "2.0.5": {
+          "changelog": "New Extended Range support",
+          "date": "2025-12-19T09:30:30.766Z",
+          "type": "esp32"
+        }
+      }
+    },
+    "3": {
+      "name": "Aqual Level US01",
+      "latest": "3.0.0",
+      "changelog": "US01 MAD only and no WDG",
+      "type": "arduino"
+    },
+    "4": {
+      "name": "DUMMY TRANSMITTER MVS",
+      "latest": "4.0.1",
+      "changelog": "DUMMY DATA Transmitter US07 and WP01- random data with session id and counter",
+      "type": "arduino",
+      "versions": {
+        "4.0.1": {
+          "changelog": "DUMMY DATA Transmitter US07 and WP01- random data with session id and counter",
+          "date": "2025-12-19T09:11:47.705Z",
+          "type": "arduino"
+        }
+      }
+    },
+    "7": {
+      "name": "SenseFlow RangeExtender",
+      "latest": "7.0.0",
+      "changelog": "Initial release",
+      "type": "esp32",
+      "versions": {
+        "7.0.0": {
+          "changelog": "Initial release",
+          "date": "2025-12-19T09:10:12.115Z",
+          "type": "esp32"
+        }
+      }
+    },
+    "8": {
+      "name": "AquaLevel Prime",
+      "latest": "8.0.0",
+      "changelog": "Initial release latest",
+      "type": "esp32",
+      "versions": {
+        "8.0.0": {
+          "changelog": "Initial release latest",
+          "date": "2025-12-19T08:49:52.422Z",
+          "type": "esp32"
+        }
+      }
+    },
+    "9": {
+      "name": "AuqaSense Prime",
+      "latest": "9.0.0",
+      "changelog": "Initial release latest",
+      "type": "esp32",
+      "versions": {
+        "9.0.0": {
+          "changelog": "Initial release latest",
+          "date": "2025-12-19T08:50:25.179Z",
+          "type": "esp32"
+        }
+      }
+    }
+  },
+  "updated_at": "2025-12-26T06:36:20.937Z"
+}

@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>SenseFlow Controller v4</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui;background:#0f172a;color:#e2e8f0;min-height:100vh}
+.topbar{background:#1e293b;padding:10px 16px;display:flex;gap:8px;align-items:center;border-bottom:1px solid #334155;position:sticky;top:0;z-index:10}
+.topbar input{flex:1;padding:7px 12px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.container{max-width:850px;margin:0 auto;padding:12px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:10px}
+.tabs{display:flex;gap:4px;margin-bottom:12px}
+.tab{padding:8px 16px;border-radius:8px 8px 0 0;border:none;font-size:12px;font-weight:600;cursor:pointer;color:#94a3b8;background:#0f172a}
+.tab.active{background:#1e293b;color:#0ea5e9}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700}
+.b-on{background:#16a34a;color:#fff}.b-off{background:#dc2626;color:#fff}
+.b-snr{background:#0ea5e9;color:#fff}.b-vlv{background:#8b5cf6;color:#fff}.b-mtr{background:#f59e0b;color:#fff}
+.btn{padding:6px 14px;border:none;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;margin:2px;color:#fff}
+.bg{background:#16a34a}.br{background:#dc2626}.bb{background:#2563eb}.by{background:#f59e0b}.bgy{background:#475569}
+.dev{background:#1e293b;border-radius:10px;padding:12px;margin-bottom:8px;border:1px solid #334155}
+.bar{background:#334155;border-radius:6px;height:12px;overflow:hidden;margin:4px 0}
+.fill{height:12px;border-radius:6px;transition:width 0.5s}
+.lb{color:#64748b;font-size:12px}
+.row{display:flex;justify-content:space-between;font-size:12px;padding:3px 0}
+select,input[type=number]{padding:6px 10px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:12px;margin:2px}
+.form-row{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}
+.form-label{font-size:11px;color:#64748b;min-width:80px}
+.section{margin:12px 0 6px;font-size:13px;font-weight:600;color:#64748b}
+.fault{background:#451a03;border:1px solid #92400e;border-radius:8px;padding:8px;margin:6px 0;font-size:12px;color:#fbbf24}
+
+/* Tank visualization */
+.tank-wrap{margin:18px 0 10px}
+.tank{position:relative;width:70px;height:100px;border:3px solid #475569;border-top:none;border-radius:0 0 10px 10px;background:#0f172a;overflow:hidden;flex-shrink:0}
+.tank-water{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(180deg,#60a5fa 0%,#1d4ed8 100%);transition:height 0.6s ease}
+.tank-water::before{content:'';position:absolute;top:-2px;left:0;right:0;height:4px;background:rgba(255,255,255,0.3);border-radius:50%}
+.tank-pct{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-weight:700;color:#fff;font-size:14px;text-shadow:0 1px 2px rgba(0,0,0,0.6);z-index:2}
+.tank-top{position:absolute;top:-8px;left:-3px;right:-3px;height:8px;background:#475569;border-radius:6px 6px 0 0}
+.dip-markers{display:flex;flex-direction:column-reverse;justify-content:space-around;height:100px;font-size:10px;color:#64748b;padding:2px 0}
+.dip-mark{display:flex;align-items:center;gap:4px;line-height:1}
+.dip-dot{width:8px;height:8px;border-radius:50%;background:#334155;border:1px solid #475569;transition:all 0.3s}
+.dip-dot.on{background:#22c55e;border-color:#4ade80;box-shadow:0 0 6px #22c55e}
+
+/* Valve visualization — pipe + circular valve handle */
+.valve-pipe{display:flex;flex-direction:column;align-items:center;margin-top:6px}
+.pipe-vert{width:8px;height:20px;background:linear-gradient(90deg,#334155,#64748b,#334155);border-radius:2px}
+.valve-body{width:48px;height:48px;border-radius:50%;border:3px solid #475569;background:#1e293b;position:relative;display:flex;align-items:center;justify-content:center;transition:all 0.4s}
+.valve-body::before{content:'';position:absolute;width:32px;height:6px;background:#94a3b8;border-radius:2px;transition:transform 0.4s}
+/* Open: handle horizontal (water flows) */
+.valve-body.open{border-color:#22c55e;box-shadow:0 0 12px #16a34a;background:#064e3b}
+.valve-body.open::before{background:#22c55e;transform:rotate(0deg)}
+/* Closed: handle vertical (blocks flow) */
+.valve-body.closed{border-color:#ef4444;background:#450a0a}
+.valve-body.closed::before{background:#ef4444;transform:rotate(90deg)}
+/* Opening/Closing: handle 45° + pulsing */
+.valve-body.opening{border-color:#60a5fa;background:#1e3a8a;animation:pulse 1s infinite}
+.valve-body.opening::before{background:#60a5fa;transform:rotate(20deg)}
+.valve-body.closing{border-color:#60a5fa;background:#1e3a8a;animation:pulse 1s infinite}
+.valve-body.closing::before{background:#60a5fa;transform:rotate(70deg)}
+/* Fault: orange pulsing X */
+.valve-body.fault{border-color:#fbbf24;background:#451a03;animation:pulse 1s infinite}
+.valve-body.fault::before{background:#fbbf24;transform:rotate(45deg)}
+.valve-body.fault::after{content:'';position:absolute;width:32px;height:6px;background:#fbbf24;border-radius:2px;transform:rotate(-45deg)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+
+/* Motor visualization */
+.motor-vis{display:flex;align-items:center;gap:14px;margin:10px 0}
+.motor-icon{width:80px;height:80px;border-radius:50%;border:4px solid #475569;background:radial-gradient(circle,#334155 0%,#1e293b 100%);display:flex;align-items:center;justify-content:center;font-size:32px;position:relative;flex-shrink:0}
+.motor-icon.running{border-color:#16a34a;box-shadow:0 0 20px rgba(22,163,74,0.5);animation:spin 2s linear infinite}
+.motor-icon.stopped{color:#64748b}
+.motor-icon.fault{border-color:#f59e0b;color:#fbbf24;animation:pulse 1s infinite}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.motor-info{flex:1}
+.motor-state-text{font-size:22px;font-weight:700}
+.motor-state-text.running{color:#16a34a}
+.motor-state-text.stopped{color:#64748b}
+.motor-state-text.fault{color:#f59e0b}
+
+/* Rules tank — bigger, with threshold bands & DIP buttons */
+.rules-card{display:flex;gap:14px;align-items:flex-start;padding:12px}
+.rules-tank-col{display:flex;gap:6px;flex-shrink:0}
+.rules-tank{position:relative;width:80px;height:160px;border:3px solid #475569;border-top:none;border-radius:0 0 10px 10px;background:#0f172a;overflow:hidden}
+.rules-tank-top{position:absolute;top:-4px;left:0;right:0;height:4px;background:#475569;border-radius:4px 4px 0 0}
+.rules-tank-water{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(180deg,#60a5fa 0%,#1d4ed8 100%);transition:height 0.6s ease;z-index:1}
+.rules-tank-band{position:absolute;left:0;right:0;background:rgba(148,163,184,0.08);z-index:3;pointer-events:none}
+.rules-tank-line{position:absolute;left:0;right:0;height:2px;z-index:4;pointer-events:none}
+.rules-tank-line.lo{background:#ef4444;box-shadow:0 0 4px #ef4444}
+.rules-tank-line.hi{background:#22c55e;box-shadow:0 0 4px #22c55e}
+.rules-tank-line .lab{position:absolute;right:2px;top:-7px;font-size:9px;font-weight:700;padding:1px 4px;border-radius:3px;color:#fff;line-height:1}
+.rules-tank-line.lo .lab{background:#ef4444}
+.rules-tank-line.hi .lab{background:#22c55e}
+.rules-tank-pct{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-weight:700;color:#fff;font-size:13px;text-shadow:0 1px 2px rgba(0,0,0,0.7);z-index:5}
+.rules-dip-col{display:flex;flex-direction:column-reverse;justify-content:space-around;height:160px;font-size:10px;color:#64748b}
+.rules-dip-mark{display:flex;align-items:center;gap:4px;line-height:1}
+.rules-dip-dot{width:8px;height:8px;border-radius:50%;background:#334155;border:1px solid #475569;transition:all 0.3s}
+.rules-dip-dot.on{background:#22c55e;border-color:#4ade80;box-shadow:0 0 6px #22c55e}
+.rules-dip-dot.err{background:#a855f7;border-color:#c084fc;box-shadow:0 0 6px #a855f7}
+.rules-tank.err{border-color:#a855f7;box-shadow:0 0 8px rgba(168,85,247,0.4)}
+.rules-tank-pct.err{color:#c084fc;font-size:14px}
+.rules-form{flex:1;min-width:0}
+.rules-form .form-row{flex-wrap:wrap}
+.thresh-btns{display:flex;gap:4px;flex-wrap:wrap}
+.thresh-btn{font-size:11px;padding:3px 8px;border-radius:4px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;cursor:pointer;font-family:inherit}
+.thresh-btn:hover{background:#334155}
+.thresh-btn.active-lo{background:#ef4444;border-color:#dc2626;color:#fff}
+.thresh-btn.active-hi{background:#22c55e;border-color:#16a34a;color:#fff}
+.vote-badge{display:inline-block;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:700;margin-left:6px}
+.vote-yes{background:#16a34a;color:#fff;animation:pulse 1.5s infinite}
+.vote-no{background:#475569;color:#cbd5e1}
+.rules-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:12px;margin-bottom:12px}
+.rules-grid .dev{margin:0;position:relative}
+.chain-chip{display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;margin-left:6px;background:#1e3a8a;color:#bfdbfe;cursor:pointer;border:none;font-family:inherit}
+.chain-chip:hover{background:#1e40af}
+.empty-slot{border:2px dashed #475569;border-radius:8px;padding:30px;text-align:center;color:#64748b;cursor:pointer;background:#0f172a;transition:all 0.2s}
+.empty-slot:hover{border-color:#3b82f6;color:#3b82f6;background:#1e293b}
+.flash-highlight{animation:flashbox 1.5s ease}
+@keyframes flashbox{0%{box-shadow:0 0 0 3px #3b82f6}100%{box-shadow:0 0 0 0 transparent}}
+
+/* Dashboard grid */
+.dash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.dash-grid .dev{margin:0;transition:transform 0.2s,box-shadow 0.2s;padding-bottom:32px}
+.dash-grid .dev:hover{box-shadow:0 4px 12px rgba(0,0,0,0.4)}
+.dash-grid .dev.dragging{opacity:0.3;transform:scale(0.95)}
+.dash-grid .dev.drag-over{border-color:#0ea5e9;box-shadow:0 0 0 2px #0ea5e9}
+.drag-handle{position:absolute;bottom:6px;right:8px;cursor:grab;color:#475569;font-size:16px;user-select:none;background:#0f172a;border-radius:4px;padding:2px 8px;border:1px solid #334155;letter-spacing:2px}
+.drag-handle:hover{color:#0ea5e9;border-color:#0ea5e9}
+.drag-handle:active{cursor:grabbing}
+.dev{position:relative}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="dot" id="cDot" style="background:#dc2626"></span>
+  <span id="connName" style="font-size:13px;color:#94a3b8;display:none"></span>
+  <input type="text" id="host" placeholder="Device name (e.g. senseflow-master)" value="">
+  <button class="btn bb" onclick="doConnect()">Connect</button>
+</div>
+<div class="container">
+  <div class="tabs">
+    <button class="tab active" onclick="showTab(0)">Dashboard</button>
+    <button class="tab" onclick="showTab(1)">Rules</button>
+    <button class="tab" onclick="showTab(2)">Pumps</button>
+    <button class="tab" onclick="showTab(3)">Schedules</button>
+  </div>
+  <div id="page0"></div>
+  <div id="page1" style="display:none"></div>
+  <div id="page2" style="display:none"></div>
+  <div id="page3" style="display:none"></div>
+</div>
+<script>
+var base='',D=null,R=null,tab=0,devName='';
+var CLS={1:'Valve',2:'Sensor',3:'Motor'},VS=['RECOVERY','OPENING','OPEN','CLOSING','CLOSED','FAULT','LS_ERR'],MS=['STOPPED','RUNNING'];
+var MODE=['MANUAL','AUTO','SCHEDULED'],FAULTS=['','Sensor','Valve','Pump','Offline','DryRun','DIP Gap'];
+var SCHED_ST=['IDLE','PRIMING','DETECTING','RUNNING','RETRYING','SAFE_MODE'];
+
+function showConnected(){
+  document.getElementById('host').style.display='none';
+  document.querySelector('.topbar .btn').textContent='Disconnect';
+  document.querySelector('.topbar .btn').onclick=doDisconnect;
+  document.getElementById('connName').style.display='';
+  document.getElementById('connName').textContent=devName;
+}
+function doDisconnect(){
+  base='';D=null;R=null;localStorage.removeItem('sf_host');localStorage.removeItem('sf_name');
+  document.getElementById('host').style.display='';
+  document.getElementById('host').value=devName; // only device name, never full URL
+  devName='';
+  document.querySelector('.topbar .btn').textContent='Connect';
+  document.querySelector('.topbar .btn').onclick=doConnect;
+  document.getElementById('connName').style.display='none';
+  document.getElementById('cDot').style.background='#dc2626';
+  document.getElementById('page0').innerHTML='<div class="card" style="text-align:center;color:#64748b">Disconnected</div>';
+}
+function doConnect(){var h=document.getElementById('host').value.trim();if(!h)return;
+devName=h;
+if(!h.includes(':')&&!h.includes('.'))h=h+'.local:7689';else if(!h.includes(':'))h=h+':7689';
+if(!h.startsWith('http'))h='http://'+h;base=h;
+localStorage.setItem('sf_host',h);localStorage.setItem('sf_name',devName);
+showConnected();up();}
+
+function api(u){return fetch(base+u).then(r=>r.json()).then(d=>{document.getElementById('cDot').style.background='#16a34a';return d}).catch(e=>{document.getElementById('cDot').style.background='#dc2626';throw e})}
+function doScan(){api('/mstatus?action=scan').catch(()=>{})}
+function doCmd(id,a){api('/mcmd?id='+id+'&action='+a).then(()=>setTimeout(up,500)).catch(()=>{})}
+function doMotor(s){api('/mmotor?set='+s).then(()=>setTimeout(up,500)).catch(()=>{})}
+function doMode(m){api('/mmode?set='+m).then(()=>setTimeout(up,500)).catch(()=>{})}
+function bc(p){return p>=75?'#16a34a':p>=50?'#f59e0b':p>=25?'#ea580c':'#dc2626'}
+function fmt(s){if(!s)return'0s';if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';return Math.floor(s/3600)+'h '+Math.floor((s%3600)/60)+'m'}
+
+function showTab(n){tab=n;cfgRendered=false;document.querySelectorAll('.tab').forEach((t,i)=>{t.className='tab'+(i==n?' active':'')});
+for(var i=0;i<4;i++)document.getElementById('page'+i).style.display=i==n?'':'none';render();}
+
+function devOpts(cls){var o='<option value="0">None</option>';if(!D||!D.devices)return o;
+D.devices.forEach(d=>{if(!cls||d.cls==cls)o+='<option value="'+d.id+'">ID:'+d.id+' '+(CLS[d.cls]||'?')+'</option>';});return o;}
+
+var pumpAnchor=[]; // {fetchedAt, rs, cs, run, cool} per pump idx — for client-side ticking
+function up(){
+Promise.all([api('/mstatus'),api('/mrules')]).then(function(r){D=r[0];
+  // Preserve in-memory _pending flags across master refresh (slot user is configuring but not yet saved)
+  var oldPending={};
+  if(R&&R.tanks)R.tanks.forEach(function(t,i){if(t._pending)oldPending[i]=true;});
+  R=r[1];
+  if(R.tanks)R.tanks.forEach(function(t,i){if(oldPending[i])t._pending=true;});
+  var now=Date.now();
+  pumpAnchor=R.pumps.map(function(p){return {at:now,rs:p.rs||0,cs:p.cs||0,run:!!p.run,cool:!!p.cool,mr:p.mr,cd:p.cd};});
+  render();
+}).catch(()=>{
+document.getElementById('page0').innerHTML='<div class="card" style="text-align:center;color:#64748b">Cannot reach master</div>';});
+}
+
+function fmtMS(s){s=Math.max(0,Math.floor(s));var m=Math.floor(s/60),sec=s%60;return (m<10?'0':'')+m+':'+(sec<10?'0':'')+sec;}
+function tickPumpTimers(){
+if(!pumpAnchor.length)return;
+var now=Date.now();
+for(var i=0;i<pumpAnchor.length;i++){
+  var a=pumpAnchor[i];var dt=Math.floor((now-a.at)/1000);
+  var el=document.getElementById('pTimer'+i);if(!el)continue;
+  if(a.run){
+    var elapsed=a.rs+dt;
+    if(a.mr>0){var cap=a.mr*60;var left=cap-elapsed;
+      el.style.color=left<60?'#ef4444':'#22c55e';
+      el.textContent='▶ Running '+fmtMS(elapsed)+' / '+fmtMS(cap)+'  (left '+fmtMS(left)+')';
+    }else{el.style.color='#22c55e';el.textContent='▶ Running '+fmtMS(elapsed)+' (no max)';}
+  }else if(a.cool){
+    var coolEl=a.cs+dt;var cap=a.cd*60;var left=cap-coolEl;
+    el.style.color='#3b82f6';
+    el.textContent='⏸ Cooldown '+fmtMS(coolEl)+' / '+fmtMS(cap)+'  (left '+fmtMS(left)+')';
+  }else{el.textContent='';}
+}
+// Also update motor card on Dashboard
+var mEl=document.getElementById('motorTimer');
+if(mEl && pumpAnchor[0]){var a=pumpAnchor[0];var dt=Math.floor((now-a.at)/1000);
+  if(a.run){var elapsed=a.rs+dt;
+    if(a.mr>0){var cap=a.mr*60;var left=cap-elapsed;mEl.textContent=fmtMS(elapsed)+' / '+fmtMS(cap)+' (left '+fmtMS(left)+')';mEl.style.color=left<60?'#ef4444':'#22c55e';}
+    else{mEl.textContent='Running '+fmtMS(elapsed);mEl.style.color='#22c55e';}
+  }else if(a.cool){var coolEl=a.cs+dt;var cap=a.cd*60;mEl.textContent='Cooldown '+fmtMS(coolEl)+' / '+fmtMS(cap);mEl.style.color='#3b82f6';}
+  else{mEl.textContent='';}
+}
+}
+setInterval(tickPumpTimers,1000);
+
+var cfgRendered=false;
+function render(){
+if(!D)return;
+renderDashboard(); // always update dashboard data
+if(tab>0 && !cfgRendered){
+  if(tab==1)renderRules();
+  if(tab==2)renderPumps();
+  if(tab==3)renderSchedules();
+  cfgRendered=true; // don't re-render config tabs until tab switch or save
+}
+if(tab==1 && cfgRendered)updateRulesLive();
+}
+
+function updateRulesLive(){
+if(!R||!D)return;
+// Match each card by its <b>Tank N</b> label
+var cards=document.querySelectorAll('#page1 .dev');
+cards.forEach(function(card){
+  var lbl=card.querySelector('b');if(!lbl)return;
+  var m=/Tank (\d+)/.exec(lbl.textContent);if(!m)return;
+  var i=parseInt(m[1]);var g=R.tanks[i];if(!g)return;
+  var sdev=null;if(D.devices)D.devices.forEach(function(dv){if(dv.id==g.s)sdev=dv;});
+  var rawPct=sdev?sdev.pct:255;
+  var isErr=(rawPct===254);
+  var curPct=(!isErr&&rawPct>=0&&rawPct<255)?rawPct:0;
+  var bits=(sdev&&typeof sdev.bits!=='undefined')?sdev.bits:0;
+  var w=card.querySelector('.rules-tank-water');if(w)w.style.height=(isErr?0:curPct)+'%';
+  var pctEl=card.querySelector('.rules-tank-pct');
+  if(pctEl){pctEl.textContent=isErr?'ERR':curPct+'%';if(isErr)pctEl.classList.add('err');else pctEl.classList.remove('err');}
+  var tank=card.querySelector('.rules-tank');if(tank){if(isErr)tank.classList.add('err');else tank.classList.remove('err');}
+  var dots=card.querySelectorAll('.rules-dip-dot');
+  dots.forEach(function(d,idx){d.classList.remove('on');d.classList.remove('err');if((bits>>idx)&1)d.classList.add(isErr?'err':'on');});
+  var vote=card.querySelector('.vote-badge');
+  if(vote){if(g.np){vote.className='vote-badge vote-yes';vote.textContent='VOTING YES';}
+  else{vote.className='vote-badge vote-no';vote.textContent='voting no';}}
+});
+}
+
+function renderDashboard(){
+var m=D.mode||0,h='';
+h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center">';
+h+='<div><b style="font-size:18px;color:#0ea5e9">SenseFlow Master</b>';
+h+='<div class="lb">Devices: '+D.count+' | Mode: '+MODE[m]+' | Up: '+fmt(D.uptime)+'</div></div>';
+h+='<div><button class="btn bb" onclick="doScan()">Scan</button></div></div>';
+h+='<div style="margin-top:8px">';
+for(var i=0;i<3;i++)h+='<button class="btn '+(m==i?'bg':'bgy')+'" onclick="doMode('+i+')">'+MODE[i]+'</button> ';
+h+='</div></div>';
+
+if(D.devices&&D.devices.length>0){
+// Sort devices according to saved order
+var order=getDevOrder();
+var sortedDevs=D.devices.slice().sort(function(a,b){
+  var ai=order.indexOf(a.id),bi=order.indexOf(b.id);
+  if(ai<0)ai=999;if(bi<0)bi=999;
+  return ai-bi;
+});
+h+='<div class="dash-grid" id="devGrid">';
+sortedDevs.forEach(function(v){
+h+='<div class="dev" draggable="true" data-id="'+v.id+'"><span class="drag-handle">⋮⋮</span><div style="display:flex;justify-content:space-between;align-items:center">';
+h+='<div><b>ID '+v.id+'</b> <span class="badge '+(v.cls==1?'b-vlv':v.cls==3?'b-mtr':'b-snr')+'">'+(CLS[v.cls]||'?')+'</span>';
+if(v.snsrType>0)h+=' <span class="badge b-snr">'+(v.snsrType==1?'DIP×'+v.snsrCount:'US')+'</span>';
+h+='</div>';
+h+='<span class="badge '+(v.online?'b-on':'b-off')+'">'+(v.online?'ONLINE':'OFFLINE')+'</span></div>';
+
+if(v.online){
+  // MOTOR — circular spinning icon, no level bar
+  if(v.cls==3){
+    var mn=MS[v.state]||'?',mcls=v.state==1?'running':v.state==5?'fault':'stopped';
+    h+='<div class="motor-vis">';
+    h+='<div class="motor-icon '+mcls+'">⚙</div>';
+    h+='<div class="motor-info">';
+    h+='<div class="motor-state-text '+mcls+'">'+mn+'</div>';
+    h+='<div id="motorTimer" style="font-size:12px;font-family:monospace;margin-top:4px"></div>';
+    h+='<div class="lb" style="margin-top:4px">Last seen: '+(v.ago||0)+'s ago</div>';
+    if(m==0){h+='<div style="margin-top:8px">';
+      h+='<button class="btn bg" onclick="doCmd('+v.id+',\'on\')">START</button>';
+      h+='<button class="btn br" onclick="doCmd('+v.id+',\'off\')">STOP</button>';
+      h+='</div>';}
+    h+='</div></div>';
+  }
+  // VALVE+SENSOR or VALVE only
+  else if(v.cls==1){
+    var sn=VS[v.state]||'?';
+    var vcls=v.state==2?'open':v.state==4?'closed':v.state==5?'fault':v.state==1?'opening':v.state==3?'closing':'closed';
+    var sc=v.state==2?'#16a34a':v.state==4?'#dc2626':v.state==5?'#f59e0b':'#3b82f6';
+    // Tank + valve below
+    if(v.snsrType>0&&v.pct>=0&&v.pct<255){
+      h+=tankVis(v.pct,v.bits,v.snsrCount,v.snsrType,vcls);
+    } else {
+      h+='<div class="valve-pipe" style="margin:10px auto;align-items:center"><div class="pipe-vert"></div><div class="valve-body '+vcls+'"></div></div>';
+    }
+    // Valve state label below tank+valve
+    h+='<div style="text-align:center;margin-top:8px;font-size:16px;font-weight:700;color:'+sc+'">'+sn+'</div>';
+    // Manual control buttons
+    if(m==0){h+='<div style="margin-top:8px;text-align:center">';
+      h+='<button class="btn bg" onclick="doCmd('+v.id+',\'open\')">OPEN</button>';
+      h+='<button class="btn br" onclick="doCmd('+v.id+',\'close\')">CLOSE</button>';
+      if(v.state==5||v.state==0)h+='<button class="btn bgy" onclick="doCmd('+v.id+',\'reset\')">RESET</button>';
+      h+='</div>';}
+  }
+  // SENSOR only
+  else if(v.cls==2){
+    if(v.pct>=0&&v.pct<255){
+      h+=tankVis(v.pct,v.bits,v.snsrCount,v.snsrType,null);
+    } else {
+      h+='<div class="lb">Sensor offline</div>';
+    }
+  }
+}
+h+='</div>';});
+h+='</div>'; // close dash-grid
+}
+else h+='<div class="dev" style="text-align:center;color:#475569">No devices. Scan bus.</div>';
+document.getElementById('page0').innerHTML=h;
+attachDragDrop();
+}
+
+function getDevOrder(){
+  try{return JSON.parse(localStorage.getItem('sf_devorder')||'[]');}catch(e){return [];}
+}
+function saveDevOrder(arr){localStorage.setItem('sf_devorder',JSON.stringify(arr));}
+
+var dragSrc=null;
+function attachDragDrop(){
+  var grid=document.getElementById('devGrid');
+  if(!grid)return;
+  var cards=grid.querySelectorAll('.dev');
+  cards.forEach(function(c){
+    // Only handle initiates drag; card itself draggable=false by default
+    c.draggable=false;
+    var handle=c.querySelector('.drag-handle');
+    if(handle){
+      handle.addEventListener('mousedown',function(){c.draggable=true;});
+      handle.addEventListener('mouseup',function(){c.draggable=false;});
+    }
+    c.addEventListener('dragstart',function(e){
+      dragSrc=this;
+      this.classList.add('dragging');
+      e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('text/plain',this.dataset.id);
+    });
+    c.addEventListener('dragend',function(){
+      this.classList.remove('dragging');
+      this.draggable=false;
+      document.querySelectorAll('#devGrid .dev').forEach(function(el){el.classList.remove('drag-over')});
+    });
+    c.addEventListener('dragover',function(e){e.preventDefault();e.dataTransfer.dropEffect='move';});
+    c.addEventListener('dragenter',function(e){e.preventDefault();if(this!==dragSrc)this.classList.add('drag-over');});
+    c.addEventListener('dragleave',function(){this.classList.remove('drag-over');});
+    c.addEventListener('drop',function(e){
+      e.preventDefault();
+      this.classList.remove('drag-over');
+      if(dragSrc&&dragSrc!==this){
+        var grid=document.getElementById('devGrid');
+        var all=Array.from(grid.children);
+        var srcIdx=all.indexOf(dragSrc),dstIdx=all.indexOf(this);
+        if(srcIdx<dstIdx)grid.insertBefore(dragSrc,this.nextSibling);
+        else grid.insertBefore(dragSrc,this);
+        var newOrder=Array.from(grid.children).map(function(el){return parseInt(el.dataset.id);});
+        saveDevOrder(newOrder);
+      }
+    });
+  });
+}
+
+function tankVis(pct,bits,count,sensorType,valveClass){
+  var isErr=(pct===254);
+  var displayPct=isErr?0:pct;
+  var h='<div class="tank-wrap">';
+  // Single horizontal row: Tank | DIP markers | Pipe + Valve
+  h+='<div style="display:flex;gap:10px;align-items:center">';
+  // Tank
+  h+='<div style="position:relative">';
+  h+='<div class="tank-top"></div>';
+  h+='<div class="tank"'+(isErr?' style="border-color:#a855f7;box-shadow:0 0 8px rgba(168,85,247,0.4)"':'')+'>';
+  h+='<div class="tank-water" style="height:'+displayPct+'%"></div>';
+  h+='<div class="tank-pct"'+(isErr?' style="color:#c084fc"':'')+'>'+(isErr?'ERR':displayPct+'%')+'</div>';
+  h+='</div>';
+  h+='</div>';
+  // DIP sensor markers (next to tank, aligned with water levels)
+  if(sensorType==1&&count>0){
+    var DIP_PCT=[[],[100],[50,100],[33,67,100],[25,50,75,100],[20,40,60,80,100],[17,33,50,67,83,100]];
+    var levels=DIP_PCT[count]||[];
+    h+='<div class="dip-markers">';
+    for(var s=0;s<count;s++){
+      var on=(bits>>s)&1;
+      var dotStyle=on&&isErr?' style="background:#a855f7;border-color:#c084fc;box-shadow:0 0 6px #a855f7"':'';
+      h+='<div class="dip-mark"><div class="dip-dot '+(on?'on':'')+'"'+dotStyle+'></div><span>'+levels[s]+'%</span></div>';
+    }
+    h+='</div>';
+  }
+  // Valve to the RIGHT — horizontal pipe coming out of tank bottom, then valve
+  if(valveClass!==null){
+    h+='<div style="display:flex;align-items:center;margin-left:12px">';
+    h+='<div style="width:24px;height:8px;background:linear-gradient(180deg,#334155,#64748b,#334155);border-radius:2px"></div>';
+    h+='<div class="valve-body '+valveClass+'"></div>';
+    h+='</div>';
+  }
+  h+='</div>';
+  h+='</div>';
+  return h;
+}
+
+function renderRules(){
+if(!R)return;var h='';
+// Count slots
+var activeIdx=[],disabledIdx=[],emptyIdx=[];
+for(var i=0;i<R.tanks.length;i++){var g=R.tanks[i];
+  if(!g.s&&!g._pending)emptyIdx.push(i);
+  else if(g.en&&g.s)activeIdx.push(i);
+  else disabledIdx.push(i);
+}
+h+='<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;flex-wrap:wrap">';
+h+='<button class="btn bb" onclick="saveAllRules()">⬆ Save All to Master</button>';
+h+='<button class="btn bgy" onclick="reloadFromMaster()">⬇ Reload from Master</button>';
+h+='<button class="btn bg" onclick="addTank()"'+(emptyIdx.length?'':' disabled style="opacity:0.5;cursor:not-allowed"')+'>+ Add Tank</button>';
+h+='<span style="font-size:11px;color:#94a3b8">Active: '+activeIdx.length+' | Disabled: '+disabledIdx.length+' | Empty: '+emptyIdx.length+'</span>';
+h+='<span id="bulkStatus" style="font-size:11px;color:#94a3b8;margin-left:8px"></span></div>';
+var DIP_PCT=[[],[100],[50,100],[33,67,100],[25,50,75,100],[20,40,60,80,100],[17,33,50,67,83,100]];
+// ACTIVE section
+h+='<div class="section">ACTIVE TANKS ('+activeIdx.length+')</div>';
+if(!activeIdx.length)h+='<div style="color:#64748b;font-size:12px;padding:10px">No active tanks. Click "+ Add Tank" to create one.</div>';
+h+='<div class="rules-grid">';
+for(var ai=0;ai<activeIdx.length;ai++){h+=renderTankCard(activeIdx[ai],DIP_PCT,activeIdx,ai);}
+h+='</div>';
+// DISABLED + EMPTY section
+if(disabledIdx.length||emptyIdx.length){
+h+='<details'+(disabledIdx.length?' open':'')+'><summary style="cursor:pointer;font-size:13px;font-weight:600;color:#64748b;padding:6px 0">DISABLED / EMPTY SLOTS ('+(disabledIdx.length+emptyIdx.length)+')</summary>';
+h+='<div class="rules-grid">';
+for(var di=0;di<disabledIdx.length;di++){h+=renderTankCard(disabledIdx[di],DIP_PCT,null,0);}
+for(var ei=0;ei<emptyIdx.length;ei++){var idx=emptyIdx[ei];
+  h+='<div class="empty-slot" onclick="fillSlot('+idx+')">+ Empty Slot '+idx+'<br><span style="font-size:10px">click to configure</span></div>';
+}
+h+='</div></details>';
+}
+document.getElementById('page1').innerHTML=h;
+}
+
+function renderTankCard(i,DIP_PCT,activeArr,activePos){
+var g=R.tanks[i],h='';
+// Lookup sensor device for current level + DIP info
+var sdev=null;
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.id==g.s)sdev=dv;});
+var rawPct=sdev?sdev.pct:255;
+var isErr=(rawPct===254);
+var curPct=(!isErr&&rawPct>=0&&rawPct<255)?rawPct:0;
+var dipBits=(sdev&&typeof sdev.bits!=='undefined')?sdev.bits:0;
+var dipCount=(sdev&&sdev.snsrType==1&&sdev.snsrCount>=1&&sdev.snsrCount<=6)?sdev.snsrCount:0;
+var dipLevels=dipCount?DIP_PCT[dipCount]:null;
+var thresholds=dipLevels?[0].concat(dipLevels):null;
+// Card header
+h+='<div class="dev"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>Tank '+i+'</b>';
+h+=(g.en?'<span class="badge b-on">ON</span>':'<span class="badge b-off">OFF</span>');
+h+='<span class="vote-badge '+(g.np?'vote-yes':'vote-no')+'">'+(g.np?'VOTING YES':'voting no')+'</span>';
+if(g.fault)h+='<span class="badge" style="background:'+(g.fr==6?'#a855f7':'#f59e0b')+';color:#fff">FAULT: '+FAULTS[g.fr]+'</span><button class="btn bgy" onclick="resetFault('+i+')">Reset</button>';
+h+='</div>';
+// Body: tank | form
+h+='<div class="rules-card">';
+//   Tank column
+h+='<div class="rules-tank-col">';
+h+='<div style="position:relative"><div class="rules-tank-top"></div><div class="rules-tank'+(isErr?' err':'')+'">';
+h+='<div class="rules-tank-water" style="height:'+(isErr?0:curPct)+'%"></div>';
+// Threshold band (between low and high)
+var loV=g.lo||0,hiV=g.hi||100;
+if(hiV>loV)h+='<div class="rules-tank-band" style="bottom:'+loV+'%;height:'+(hiV-loV)+'%"></div>';
+h+='<div class="rules-tank-line lo" style="bottom:'+loV+'%"><span class="lab">LO '+loV+'%</span></div>';
+h+='<div class="rules-tank-line hi" style="bottom:'+hiV+'%"><span class="lab">HI '+hiV+'%</span></div>';
+h+='<div class="rules-tank-pct'+(isErr?' err':'')+'">'+(isErr?'ERR':curPct+'%')+'</div>';
+h+='</div></div>';
+// DIP markers next to tank
+if(dipCount){h+='<div class="rules-dip-col">';
+for(var s=0;s<dipCount;s++){var on=(dipBits>>s)&1;
+var dotCls=on?(isErr?'err':'on'):'';
+h+='<div class="rules-dip-mark"><div class="rules-dip-dot '+dotCls+'"></div><span>'+dipLevels[s]+'%</span></div>';}
+h+='</div>';}
+h+='</div>';
+//   Form column
+h+='<div class="rules-form">';
+h+='<div class="form-row"><span class="form-label">Sensor</span><select id="gs'+i+'" onchange="R.tanks['+i+'].s=parseInt(this.value)||0;cfgRendered=false;renderRules();cfgRendered=true">';
+h+='<option value="0"'+(g.s==0?' selected':'')+'>None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0)h+='<option value="'+dv.id+'"'+(dv.id==g.s?' selected':'')+'>ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)</option>';});
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Valve</span><select id="gv'+i+'">';
+h+='<option value="0"'+(g.v==0?' selected':'')+'>None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==1)h+='<option value="'+dv.id+'"'+(dv.id==g.v?' selected':'')+'>ID:'+dv.id+' Valve</option>';});
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Pump</span><select id="gp'+i+'">';
+h+='<option value="255"'+(g.p==255?' selected':'')+'>None</option>';
+for(var j=0;j<R.pumps.length;j++){if(R.pumps[j].id)h+='<option value="'+j+'"'+(g.p==j?' selected':'')+'>Pump '+j+' (ID:'+R.pumps[j].id+')</option>';}
+h+='</select></div>';
+// LOW threshold
+h+='<div class="form-row"><span class="form-label" style="color:#ef4444">Low &le;</span>';
+if(thresholds){h+='<div class="thresh-btns" id="gloBtns'+i+'">';
+thresholds.forEach(function(lv){h+='<button class="thresh-btn'+(lv==g.lo?' active-lo':'')+'" onclick="setThresh('+i+',\'lo\','+lv+')">'+lv+'%</button>';});
+h+='</div><input type="hidden" id="glo'+i+'" value="'+g.lo+'">';}
+else{h+='<input type="number" id="glo'+i+'" value="'+g.lo+'" min="0" max="100" oninput="updTankLine('+i+')" style="width:60px">%';}
+h+='</div>';
+// HIGH threshold
+h+='<div class="form-row"><span class="form-label" style="color:#22c55e">High &ge;</span>';
+if(thresholds){h+='<div class="thresh-btns" id="ghiBtns'+i+'">';
+thresholds.forEach(function(lv){h+='<button class="thresh-btn'+(lv==g.hi?' active-hi':'')+'" onclick="setThresh('+i+',\'hi\','+lv+')">'+lv+'%</button>';});
+h+='</div><input type="hidden" id="ghi'+i+'" value="'+g.hi+'">';}
+else{h+='<input type="number" id="ghi'+i+'" value="'+g.hi+'" min="0" max="100" oninput="updTankLine('+i+')" style="width:60px">%';}
+h+='</div>';
+// Enable + Save
+h+='<div class="form-row" style="margin-top:6px"><label style="font-size:11px"><input type="checkbox" id="gen'+i+'"'+(g.en?' checked':'')+' style="margin-right:4px">Enabled</label>';
+h+='<button class="btn bb" onclick="saveTank('+i+')">Save</button></div>';
+h+='</div></div>'; // close .rules-form and .rules-card
+// AND/OR chain footers
+// Pump chain: shown when next active tank shares the same pump
+var hasNextPump=false;
+if(activeArr){for(var k=activePos+1;k<activeArr.length;k++){var ng=R.tanks[activeArr[k]];if(ng.p==g.p){hasNextPump=true;break;}}}
+// Valve chain: shown when next active tank shares the same valve
+var hasNextValve=false;
+if(activeArr&&g.v){for(var k=activePos+1;k<activeArr.length;k++){var ng=R.tanks[activeArr[k]];if(ng.v==g.v){hasNextValve=true;break;}}}
+if(hasNextPump||hasNextValve){
+  h+='<div style="border-top:1px solid #334155;margin-top:8px;padding-top:6px;text-align:center;font-size:11px;color:#94a3b8;display:flex;gap:14px;flex-wrap:wrap;justify-content:center">';
+  if(hasNextPump){var op=(typeof g.op==='undefined')?2:g.op;
+    h+='<span>Chain pump on Pump '+g.p+': ';
+    h+='<select id="gop'+i+'" onchange="saveTankOpPump('+i+')" style="padding:2px 6px;font-size:11px">';
+    h+='<option value="2"'+(op==2?' selected':'')+'>OR</option>';
+    h+='<option value="1"'+(op==1?' selected':'')+'>AND</option>';
+    h+='</select></span>';}
+  if(hasNextValve){var ov=(typeof g.ov==='undefined')?2:g.ov;
+    h+='<span>Chain valve ID:'+g.v+': ';
+    h+='<select id="gov'+i+'" onchange="saveTankOpValve('+i+')" style="padding:2px 6px;font-size:11px">';
+    h+='<option value="2"'+(ov==2?' selected':'')+'>OR</option>';
+    h+='<option value="1"'+(ov==1?' selected':'')+'>AND</option>';
+    h+='</select></span>';}
+  h+='</div>';
+}
+h+='</div>'; // close .dev
+return h;
+}
+
+function addTank(){
+for(var i=0;i<R.tanks.length;i++)if(!R.tanks[i].s&&!R.tanks[i]._pending){fillSlot(i);return;}
+}
+function fillSlot(i){
+// Mark slot as pending so it renders as an editable card (in disabled section)
+if(R.tanks[i]){R.tanks[i]._pending=true;
+  if(R.tanks[i].lo===undefined||R.tanks[i].lo===0)R.tanks[i].lo=25;
+  if(R.tanks[i].hi===undefined||R.tanks[i].hi===0)R.tanks[i].hi=75;
+  if(R.tanks[i].p===undefined||R.tanks[i].p===0)R.tanks[i].p=255;
+  if(typeof R.tanks[i].op==='undefined')R.tanks[i].op=2;
+}
+cfgRendered=false;renderRules();cfgRendered=true;
+setTimeout(function(){
+  document.querySelectorAll('#page1 .dev').forEach(function(c){if(c.querySelector('b')&&c.querySelector('b').textContent=='Tank '+i){c.classList.add('flash-highlight');c.scrollIntoView({behavior:'smooth',block:'center'});}});
+},50);
+}
+
+function renderPumps(){
+if(!R)return;var h='';
+h+='<div class="section">PUMP CONFIGURATION</div>';
+for(var i=0;i<R.pumps.length;i++){var p=R.pumps[i];
+h+='<div class="dev"><b>Pump '+i+'</b>'+(p.en?' <span class="badge b-on">ON</span>':' <span class="badge b-off">OFF</span>');
+if(p.run)h+=' <span class="badge" style="background:#16a34a;color:#fff">RUNNING</span>';
+if(p.dry)h+=' <span class="badge" style="background:#f59e0b;color:#000">DRY RUN</span>';
+if(p.cool)h+=' <span class="badge" style="background:#3b82f6;color:#fff">COOLDOWN</span>';
+h+='<div id="pTimer'+i+'" style="font-size:12px;color:#94a3b8;margin:4px 0;font-family:monospace"></div>';
+h+='<div class="form-row"><span class="form-label">Motor ID</span><select id="pid'+i+'">';
+h+='<option value="0">None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==3)h+='<option value="'+dv.id+'"'+(dv.id==p.id?' selected':'')+'>ID:'+dv.id+' Motor</option>';});
+h+='<option value="255"'+(p.id==255?' selected':'')+'>Local GPIO</option>';
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Ground Sensor</span><select id="pgs'+i+'">';
+h+='<option value="0"'+(p.gs==0?' selected':'')+'>None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0)h+='<option value="'+dv.id+'"'+(dv.id==p.gs?' selected':'')+'>ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)</option>';});
+h+='</select>';
+h+='<span class="form-label">Min Level</span><input type="number" id="pgl'+i+'" value="'+p.gl+'" min="0" max="100" style="width:60px">%</div>';
+h+='<div class="form-row"><span class="form-label">Min Valves</span><input type="number" id="pmv'+i+'" value="'+p.mv+'" min="1" max="10" style="width:50px">';
+h+='<span class="form-label">Close Before</span><input type="number" id="pcb'+i+'" value="'+p.cb+'" min="1" max="10" style="width:50px"></div>';
+h+='<div class="form-row"><span class="form-label">Max Run</span><input type="number" id="pmr'+i+'" value="'+p.mr+'" min="0" max="999" style="width:60px"> min';
+h+='<span class="form-label">Cooldown</span><input type="number" id="pcd'+i+'" value="'+p.cd+'" min="0" max="60" style="width:50px"> min</div>';
+h+='<div class="form-row"><label style="font-size:11px"><input type="checkbox" id="pen'+i+'"'+(p.en?' checked':'')+' style="margin-right:4px">Enabled</label>';
+h+='<button class="btn bb" onclick="savePump('+i+')">Save</button></div></div>';}
+document.getElementById('page2').innerHTML=h;
+}
+
+function renderSchedules(){
+if(!R)return;var h='';
+h+='<div class="section">SCHEDULES</div>';
+var days=['M','T','W','T','F','S','S'];
+for(var i=0;i<R.schedules.length;i++){var s=R.schedules[i];
+h+='<div class="dev"><b>Schedule '+i+'</b>'+(s.en?' <span class="badge b-on">ON</span>':' <span class="badge b-off">OFF</span>');
+h+=' <span class="badge bgy" style="color:#e2e8f0">'+SCHED_ST[s.st]+'</span>';
+if(s.at>0)h+=' Attempt: '+s.at+'/'+s.rc;
+h+='<div class="form-row"><span class="form-label">Pump</span><select id="sp'+i+'">';
+h+='<option value="255">None</option>';
+for(var j=0;j<R.pumps.length;j++){if(R.pumps[j].id)h+='<option value="'+j+'"'+(s.p==j?' selected':'')+'>Pump '+j+'</option>';}
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Start</span><input type="number" id="ssh'+i+'" value="'+s.sh+'" min="0" max="23" style="width:50px">:';
+h+='<input type="number" id="ssm'+i+'" value="'+s.sm+'" min="0" max="59" style="width:50px">';
+h+='<span class="form-label">End</span><input type="number" id="seh'+i+'" value="'+s.eh+'" min="0" max="23" style="width:50px">:';
+h+='<input type="number" id="sem'+i+'" value="'+s.em+'" min="0" max="59" style="width:50px"></div>';
+h+='<div class="form-row"><span class="form-label">Days</span>';
+for(var j=0;j<7;j++){var chk=(s.dw>>j)&1;
+h+='<label style="font-size:11px;padding:2px 6px;background:'+(chk?'#2563eb':'#334155')+';border-radius:4px;cursor:pointer">';
+h+='<input type="checkbox" id="sdw'+i+'_'+j+'"'+(chk?' checked':'')+' style="display:none">'+days[j]+'</label>';}
+h+='</div>';
+h+='<div class="form-row"><span class="form-label">Priming</span><input type="number" id="spr'+i+'" value="'+s.pr+'" min="0" max="120" style="width:50px">s';
+h+='<span class="form-label">Debounce</span><input type="number" id="sdb'+i+'" value="'+s.db+'" min="0" max="60" style="width:50px">s</div>';
+h+='<div class="form-row"><span class="form-label">Retries</span><input type="number" id="src'+i+'" value="'+s.rc+'" min="0" max="10" style="width:50px">';
+h+='<span class="form-label">Retry Gap</span><input type="number" id="srd'+i+'" value="'+s.rd+'" min="0" max="30" style="width:50px"> min</div>';
+h+='<div class="form-row"><span class="form-label" style="min-width:130px">Ground Tank Min</span><input type="number" id="swl'+i+'" value="'+s.wl+'" min="0" max="100" style="width:50px">%';
+h+='<label style="font-size:11px;margin-left:8px"><input type="checkbox" id="sen'+i+'"'+(s.en?' checked':'')+' style="margin-right:4px">Enabled</label>';
+h+='<button class="btn bb" onclick="saveSched('+i+')">Save</button></div></div>';}
+document.getElementById('page3').innerHTML=h;
+}
+
+function saveTank(i){
+var s=gv('gs'+i),v=gv('gv'+i),p=gv('gp'+i),lo=gv('glo'+i),hi=gv('ghi'+i),en=gc('gen'+i)?1:0;
+api('/msettank?idx='+i+'&s='+s+'&v='+v+'&p='+p+'&lo='+lo+'&hi='+hi+'&en='+en).then(()=>{cfgRendered=false;setTimeout(up,500)}).catch(()=>{});
+}
+function saveTankOpPump(i){
+var op=gv('gop'+i);
+api('/msettank?idx='+i+'&op='+op).then(()=>{cfgRendered=false;}).catch(()=>{});
+}
+function saveTankOpValve(i){
+var ov=gv('gov'+i);
+api('/msettank?idx='+i+'&ov='+ov).then(()=>{cfgRendered=false;}).catch(()=>{});
+}
+
+function setThresh(i,kind,val){
+var input=document.getElementById('g'+kind+i);if(input)input.value=val;
+// Update active button styling
+var btns=document.querySelectorAll('#g'+kind+'Btns'+i+' .thresh-btn');
+btns.forEach(function(b){b.classList.remove(kind=='lo'?'active-lo':'active-hi');
+if(parseInt(b.textContent)===val)b.classList.add(kind=='lo'?'active-lo':'active-hi');});
+updTankLine(i);
+}
+
+function updTankLine(i){
+var lo=parseInt(gv('glo'+i))||0,hi=parseInt(gv('ghi'+i))||100;
+var card=null;
+document.querySelectorAll('#page1 .dev').forEach(function(c){var b=c.querySelector('b');if(b&&b.textContent=='Tank '+i)card=c;});
+if(!card)return;
+var loLine=card.querySelector('.rules-tank-line.lo'),hiLine=card.querySelector('.rules-tank-line.hi');
+var band=card.querySelector('.rules-tank-band');
+if(loLine){loLine.style.bottom=lo+'%';var lab=loLine.querySelector('.lab');if(lab)lab.textContent='LO '+lo+'%';}
+if(hiLine){hiLine.style.bottom=hi+'%';var lab=hiLine.querySelector('.lab');if(lab)lab.textContent='HI '+hi+'%';}
+if(band){if(hi>lo){band.style.bottom=lo+'%';band.style.height=(hi-lo)+'%';band.style.display='';}else{band.style.display='none';}}
+}
+
+function setBulkStatus(msg,color){var e=document.getElementById('bulkStatus');if(e){e.style.color=color||'#94a3b8';e.textContent=msg;}}
+
+async function saveAllRules(){
+if(!R){setBulkStatus('No data loaded','#ef4444');return;}
+setBulkStatus('Saving...','#fbbf24');
+var ok=0,fail=0;
+// Tanks
+for(var i=0;i<R.tanks.length;i++){
+  if(document.getElementById('gs'+i)===null)continue;
+  var s=gv('gs'+i),v=gv('gv'+i),p=gv('gp'+i),lo=gv('glo'+i),hi=gv('ghi'+i),en=gc('gen'+i)?1:0;
+  var url='/msettank?idx='+i+'&s='+s+'&v='+v+'&p='+p+'&lo='+lo+'&hi='+hi+'&en='+en;
+  var opEl=document.getElementById('gop'+i);if(opEl)url+='&op='+opEl.value;
+  var ovEl=document.getElementById('gov'+i);if(ovEl)url+='&ov='+ovEl.value;
+  try{await api(url);ok++;}catch(e){fail++;}
+}
+// Pumps (only if Pumps tab has been rendered, otherwise skip — they're saved per-card)
+for(var i=0;i<R.pumps.length;i++){
+  if(document.getElementById('pid'+i)===null)continue;
+  var id=gv('pid'+i),gs=gv('pgs'+i),gl=gv('pgl'+i),mv=gv('pmv'+i),cb=gv('pcb'+i),mr=gv('pmr'+i),cd=gv('pcd'+i),en=gc('pen'+i)?1:0;
+  try{await api('/msetpump?idx='+i+'&id='+id+'&gs='+gs+'&gl='+gl+'&mv='+mv+'&cb='+cb+'&mr='+mr+'&cd='+cd+'&en='+en);ok++;}catch(e){fail++;}
+}
+// Schedules
+for(var i=0;i<R.schedules.length;i++){
+  if(document.getElementById('sp'+i)===null)continue;
+  var p=gv('sp'+i),sh=gv('ssh'+i),sm=gv('ssm'+i),eh=gv('seh'+i),em=gv('sem'+i);
+  var pr=gv('spr'+i),db=gv('sdb'+i),rc=gv('src'+i),rd=gv('srd'+i),wl=gv('swl'+i),en=gc('sen'+i)?1:0;
+  var dw=0;for(var j=0;j<7;j++)if(gc('sdw'+i+'_'+j))dw|=(1<<j);
+  try{await api('/msetsched?idx='+i+'&p='+p+'&sh='+sh+'&sm='+sm+'&eh='+eh+'&em='+em+'&dw='+dw+'&pr='+pr+'&db='+db+'&rc='+rc+'&rd='+rd+'&wl='+wl+'&en='+en);ok++;}catch(e){fail++;}
+}
+cfgRendered=false;
+if(fail==0)setBulkStatus('✓ Saved '+ok+' items','#22c55e');
+else setBulkStatus('Saved '+ok+', '+fail+' failed','#ef4444');
+setTimeout(up,500);
+}
+
+async function reloadFromMaster(){
+setBulkStatus('Reloading...','#fbbf24');
+try{
+  var r=await api('/mrules');
+  R=r;cfgRendered=false;
+  renderRules();
+  setBulkStatus('✓ Reloaded from master','#22c55e');
+}catch(e){setBulkStatus('Reload failed','#ef4444');}
+}
+function savePump(i){
+var id=gv('pid'+i),gs=gv('pgs'+i),gl=gv('pgl'+i),mv=gv('pmv'+i),cb=gv('pcb'+i),mr=gv('pmr'+i),cd=gv('pcd'+i),en=gc('pen'+i)?1:0;
+api('/msetpump?idx='+i+'&id='+id+'&gs='+gs+'&gl='+gl+'&mv='+mv+'&cb='+cb+'&mr='+mr+'&cd='+cd+'&en='+en).then(()=>{cfgRendered=false;setTimeout(up,500)}).catch(()=>{});
+}
+function saveSched(i){
+var p=gv('sp'+i),sh=gv('ssh'+i),sm=gv('ssm'+i),eh=gv('seh'+i),em=gv('sem'+i);
+var pr=gv('spr'+i),db=gv('sdb'+i),rc=gv('src'+i),rd=gv('srd'+i),wl=gv('swl'+i),en=gc('sen'+i)?1:0;
+var dw=0;for(var j=0;j<7;j++)if(gc('sdw'+i+'_'+j))dw|=(1<<j);
+api('/msetsched?idx='+i+'&p='+p+'&sh='+sh+'&sm='+sm+'&eh='+eh+'&em='+em+'&dw='+dw+'&pr='+pr+'&db='+db+'&rc='+rc+'&rd='+rd+'&wl='+wl+'&en='+en).then(()=>{cfgRendered=false;setTimeout(up,500)}).catch(()=>{});
+}
+function resetFault(i){api('/mresetfault?idx='+i).then(()=>{setTimeout(up,500)}).catch(()=>{});}
+
+function gv(id){var e=document.getElementById(id);return e?e.value:0;}
+function gc(id){var e=document.getElementById(id);return e?e.checked:false;}
+
+window.onload=function(){var s=localStorage.getItem('sf_host');var n=localStorage.getItem('sf_name');
+if(s){base=s;devName=n||'Connected';showConnected();up();setInterval(up,3000);}};
+</script>
+</body>
+</html>

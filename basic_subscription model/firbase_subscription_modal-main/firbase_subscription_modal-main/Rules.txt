@@ -1,0 +1,159 @@
+{
+  "rules": {
+    "deviceCatalog": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.email === 'admin@water-tank.com'",
+      "$deviceId": {
+        "isActive": {
+          ".validate": "newData.isBoolean()"
+        },
+        "deviceType": {
+          ".validate": "newData.isString()"
+        },
+        "_adminFields": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.email === 'admin@water-tank.com'"
+        }
+      }
+    },
+    
+    "devices": {
+      "$deviceId": {
+        ".read": "auth != null && (
+          root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+          root.child('deviceCatalog').child($deviceId).child('isActive').val() === true ||
+          auth.email === 'admin@water-tank.com'
+        )",
+        
+        "data": {
+          ".read": "auth != null && (
+            root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+            auth.email === 'admin@water-tank.com'
+          )",
+          ".write": "auth != null && auth.email === 'admin@water-tank.com'",
+          ".validate": "newData.hasChildren(['waterLevel', 'timestamp', 'dateTime', 'deviceId']) && 
+                       newData.child('waterLevel').isNumber() &&
+                       newData.child('timestamp').isNumber() &&
+                       newData.child('dateTime').isString() &&
+                       newData.child('deviceId').val() === $deviceId"
+        },
+        
+        "controls": {
+          ".read": "auth != null && (
+            root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+            auth.email === 'admin@water-tank.com'
+          )",
+          ".write": "auth != null && (
+            root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+            auth.email === 'admin@water-tank.com'
+          )",
+          "ledControl": {
+            ".validate": "newData.isBoolean()"
+          },
+          "ledStatus": {
+            ".validate": "newData.isBoolean()"
+          },
+          "lastControlledBy": {
+            ".validate": "newData.isString()"
+          },
+          "lastControlledAt": {
+            ".validate": "newData.isNumber()"
+          }
+        },
+        
+        "info": {
+          ".read": "auth != null && (
+            root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+            auth.email === 'admin@water-tank.com'
+          )",
+          ".write": "auth != null && (
+            root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+            auth.email === 'admin@water-tank.com'
+          )",
+          "deviceName": {
+            ".validate": "newData.isString()"
+          },
+          "totalSubscribers": {
+            ".validate": "newData.isNumber()"
+          }
+        },
+        
+        "subscribers": {
+          ".read": "auth != null && (
+            root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+            auth.email === 'admin@water-tank.com'
+          )",
+          "$userId": {
+            ".read": "auth != null && (
+              $userId === auth.uid ||
+              root.child('users').child(auth.uid).child('subscriptions').child($deviceId).exists() ||
+              auth.email === 'admin@water-tank.com'
+            )",
+            ".write": "auth != null && (
+              ($userId === auth.uid && root.child('deviceCatalog').child($deviceId).child('isActive').val() === true) ||
+              auth.email === 'admin@water-tank.com'
+            )",
+            ".validate": "newData.exists() ? (
+              newData.hasChild('subscribedAt') && 
+              newData.child('subscribedAt').isNumber()
+            ) : true",
+            "subscribedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "role": {
+              ".validate": "newData.val() === 'owner' || newData.val() === 'member'"
+            }
+          }
+        }
+      }
+    },
+    
+    "users": {
+      "$uid": {
+        ".read": "$uid === auth.uid || auth.email === 'admin@water-tank.com'",
+        ".write": "$uid === auth.uid || auth.email === 'admin@water-tank.com'",
+        "email": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$/)"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "lastLogin": {
+          ".validate": "newData.isNumber()"
+        },
+        "subscriptions": {
+          "$deviceId": {
+            ".write": "auth != null && (
+              ($uid === auth.uid && root.child('deviceCatalog').child($deviceId).child('isActive').val() === true) ||
+              auth.email === 'admin@water-tank.com'
+            )",
+            ".validate": "newData.exists() ? (
+              newData.hasChild('subscribedAt') && 
+              newData.child('subscribedAt').isNumber()
+            ) : true",
+            "subscribedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "deviceName": {
+              ".validate": "newData.isString()"
+            },
+            "notifications": {
+              ".validate": "newData.isBoolean()"
+            }
+          }
+        }
+      }
+    },
+    
+    "_metadata": {
+      ".read": "auth != null",
+      ".write": "auth.email === 'admin@water-tank.com'"
+    },
+    
+    ".read": "false",
+    ".write": "false"
+  }
+}

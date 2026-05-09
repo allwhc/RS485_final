@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SenseFlow Controller</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
+
+/* Connection bar */
+.conn-bar{background:#1e293b;padding:12px 16px;display:flex;gap:10px;align-items:center;border-bottom:1px solid #334155;position:sticky;top:0;z-index:10}
+.conn-bar input{flex:1;padding:8px 12px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:14px}
+.conn-bar button{padding:8px 20px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;font-size:14px}
+.conn-bar button:hover{background:#1d4ed8}
+.conn-status{font-size:12px;font-weight:600}
+.conn-dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:4px}
+
+/* Main */
+.container{max-width:800px;margin:0 auto;padding:16px}
+
+/* Header card */
+.header-card{background:#1e293b;border-radius:12px;padding:16px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center}
+.header-card h1{font-size:22px;color:#0ea5e9}
+.header-info{font-size:12px;color:#64748b;margin-top:4px}
+.header-actions{display:flex;gap:8px}
+
+/* Buttons */
+.btn{padding:8px 16px;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;transition:all 0.2s}
+.btn-blue{background:#2563eb;color:#fff}.btn-blue:hover{background:#1d4ed8}
+.btn-green{background:#16a34a;color:#fff}.btn-green:hover{background:#15803d}
+.btn-red{background:#dc2626;color:#fff}.btn-red:hover{background:#b91c1c}
+.btn-gray{background:#475569;color:#cbd5e1}.btn-gray:hover{background:#374151}
+.btn-sm{padding:5px 12px;font-size:11px}
+
+/* Device cards */
+.devices{display:grid;gap:12px}
+.dev-card{background:#1e293b;border-radius:12px;padding:16px;border:1px solid #334155;transition:border-color 0.3s}
+.dev-card.online{border-color:#16a34a33}
+.dev-card.offline{border-color:#dc262633;opacity:0.7}
+.dev-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.dev-id{font-size:18px;font-weight:700}
+.dev-badges{display:flex;gap:6px;align-items:center}
+
+/* Badges */
+.badge{display:inline-block;padding:3px 10px;border-radius:10px;font-size:10px;font-weight:700;text-transform:uppercase}
+.b-online{background:#16a34a;color:#fff}
+.b-offline{background:#dc2626;color:#fff}
+.b-sensor{background:#0ea5e9;color:#fff}
+.b-valve{background:#8b5cf6;color:#fff}
+.b-motor{background:#f59e0b;color:#fff}
+
+/* State display */
+.state-val{font-size:24px;font-weight:700;margin:8px 0}
+.state-open{color:#16a34a}.state-closed{color:#dc2626}
+.state-running{color:#16a34a}.state-stopped{color:#64748b}
+.state-fault{color:#f59e0b}.state-other{color:#3b82f6}
+
+/* Level bar */
+.level-section{margin-top:10px}
+.level-row{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}
+.level-label{color:#64748b}
+.level-val{font-weight:700}
+.level-bar{background:#334155;border-radius:8px;height:14px;overflow:hidden}
+.level-fill{height:14px;border-radius:8px;transition:width 0.5s ease}
+
+/* Sensor dots */
+.dots{display:flex;gap:5px;margin-top:6px}
+.dot{width:18px;height:18px;border-radius:50%;border:2px solid #475569;transition:all 0.3s}
+.dot.on{background:#3b82f6;border-color:#60a5fa}
+.dot.off{background:#1e293b;border-color:#475569}
+
+/* Stats row */
+.stats{display:flex;gap:16px;margin-top:10px;font-size:11px;color:#64748b}
+.stats span{display:flex;align-items:center;gap:4px}
+
+/* Controls */
+.controls{display:flex;gap:8px;margin-top:10px}
+
+/* Motor card */
+.motor-local{background:#1e293b;border-radius:12px;padding:16px;margin-top:16px;border:1px solid #334155}
+.motor-local h3{font-size:14px;color:#64748b;margin-bottom:8px}
+.motor-state{font-size:28px;font-weight:700;margin:8px 0}
+
+/* No devices */
+.empty{text-align:center;color:#475569;padding:40px;font-size:14px}
+
+/* Footer */
+.footer{text-align:center;font-size:11px;color:#334155;margin-top:20px;padding:10px}
+
+/* Loading */
+.loading{text-align:center;color:#64748b;padding:20px}
+</style>
+</head>
+<body>
+
+<!-- Connection Bar -->
+<div class="conn-bar">
+  <span class="conn-status">
+    <span class="conn-dot" id="connDot" style="background:#dc2626"></span>
+    <span id="connText">Disconnected</span>
+  </span>
+  <input type="text" id="hostInput" placeholder="Enter device name (e.g. senseflow-master)" value="">
+  <button class="btn-blue" onclick="doConnect()">Connect</button>
+</div>
+
+<!-- Main Content -->
+<div class="container">
+  <div id="content">
+    <div class="empty">Enter the master's IP address and click Connect</div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────
+let baseUrl = '';
+let connected = false;
+let data = null;
+let updateTimer = null;
+
+const CLS = {1:'Valve', 2:'Sensor', 3:'Motor'};
+const SNSR = {0:'-', 1:'DIP', 2:'US'};
+const VS = ['RECOVERY','OPENING','OPEN','CLOSING','CLOSED','FAULT','LS_ERROR'];
+const MS = ['STOPPED','RUNNING'];
+
+// ── Connection ───────────────────────────────────
+function doConnect() {
+  let host = document.getElementById('hostInput').value.trim();
+  if (!host) return;
+  // Auto-add .local and port — user just enters device name like "senseflow-master"
+  if (!host.includes(':') && !host.includes('.')) host = host + '.local:7689';
+  else if (!host.includes(':')) host = host + ':7689';
+  if (!host.startsWith('http')) host = 'http://' + host;
+  baseUrl = host;
+  localStorage.setItem('sf_host', host);
+  update();
+  if (updateTimer) clearInterval(updateTimer);
+  updateTimer = setInterval(update, 3000);
+}
+
+function setConnected(ok) {
+  connected = ok;
+  document.getElementById('connDot').style.background = ok ? '#16a34a' : '#dc2626';
+  document.getElementById('connText').textContent = ok ? 'Connected' : 'Disconnected';
+}
+
+// ── API calls ────────────────────────────────────
+function api(path) {
+  return fetch(baseUrl + path)
+    .then(r => r.json())
+    .then(d => { setConnected(true); return d; })
+    .catch(e => { setConnected(false); throw e; });
+}
+
+function doScan() { api('/mstatus?action=scan').catch(()=>{}); }
+function doCmd(id, action) { api('/mcmd?id='+id+'&action='+action).then(()=>setTimeout(update,500)).catch(()=>{}); }
+function doReset(id) { api('/mcmd?id='+id+'&action=reset').then(()=>setTimeout(update,500)).catch(()=>{}); }
+function doMotor(set) { api('/mmotor?set='+set).then(()=>setTimeout(update,500)).catch(()=>{}); }
+
+// ── Update ───────────────────────────────────────
+function update() {
+  api('/mstatus').then(d => {
+    data = d;
+    render();
+  }).catch(() => {
+    document.getElementById('content').innerHTML =
+      '<div class="empty">Cannot reach master at ' + baseUrl + '<br><br>Check:<br>1. Master is powered on<br>2. You are on the same WiFi network<br>3. IP address is correct</div>';
+  });
+}
+
+// ── Render ───────────────────────────────────────
+function levelColor(p) {
+  if (p >= 75) return '#16a34a';
+  if (p >= 50) return '#f59e0b';
+  if (p >= 25) return '#ea580c';
+  return '#dc2626';
+}
+
+function valveStateClass(s) {
+  if (s == 2) return 'state-open';
+  if (s == 4) return 'state-closed';
+  if (s == 5) return 'state-fault';
+  return 'state-other';
+}
+
+function render() {
+  if (!data) return;
+  let h = '';
+
+  // Header
+  h += '<div class="header-card"><div>';
+  h += '<h1>SenseFlow Master</h1>';
+  h += '<div class="header-info">Devices: ' + data.count + ' &bull; Uptime: ' + formatTime(data.uptime) + '</div>';
+  h += '</div><div class="header-actions">';
+  h += '<button class="btn btn-blue" onclick="doScan()">Scan Bus</button>';
+  h += '</div></div>';
+
+  // Local motor
+  h += '<div class="motor-local">';
+  h += '<h3>LOCAL MOTOR (GPIO4)</h3>';
+  h += '<div class="motor-state ' + (data.motor ? 'state-running' : 'state-stopped') + '">' + (data.motor ? 'RUNNING' : 'STOPPED') + '</div>';
+  h += '<button class="btn ' + (data.motor ? 'btn-red' : 'btn-green') + '" onclick="doMotor(\'' + (data.motor ? 'off' : 'on') + '\')">' + (data.motor ? 'Stop Motor' : 'Start Motor') + '</button>';
+  h += '</div>';
+
+  // Devices
+  h += '<h2 style="font-size:13px;font-weight:600;color:#64748b;margin:16px 0 8px">RS485 DEVICES</h2>';
+  h += '<div class="devices">';
+
+  if (!data.devices || data.devices.length == 0) {
+    h += '<div class="empty">No devices found. Click Scan Bus.</div>';
+  } else {
+    data.devices.forEach(function(d) {
+      let cls = CLS[d.cls] || '?';
+      let online = d.online;
+
+      h += '<div class="dev-card ' + (online ? 'online' : 'offline') + '">';
+
+      // Header
+      h += '<div class="dev-header"><div class="dev-badges">';
+      h += '<span class="dev-id">ID ' + d.id + '</span>';
+      h += '<span class="badge ' + (d.cls==1?'b-valve':d.cls==3?'b-motor':'b-sensor') + '">' + cls + '</span>';
+      if (d.snsrType > 0) h += '<span class="badge b-sensor">' + (SNSR[d.snsrType]||'?') + ' x' + d.snsrCount + '</span>';
+      h += '</div>';
+      h += '<span class="badge ' + (online ? 'b-online' : 'b-offline') + '">' + (online ? 'ONLINE' : 'OFFLINE') + '</span>';
+      h += '</div>';
+
+      if (online) {
+        // Valve state
+        if (d.cls == 1) {
+          let sn = VS[d.state] || '?';
+          h += '<div class="state-val ' + valveStateClass(d.state) + '">' + sn + '</div>';
+          h += '<div class="controls">';
+          h += '<button class="btn btn-green btn-sm" onclick="doCmd('+d.id+',\'open\')">OPEN</button>';
+          h += '<button class="btn btn-red btn-sm" onclick="doCmd('+d.id+',\'close\')">CLOSE</button>';
+          if (d.state == 5 || d.state == 0) h += '<button class="btn btn-gray btn-sm" onclick="doReset('+d.id+')">RESET</button>';
+          h += '</div>';
+        }
+
+        // Motor state
+        if (d.cls == 3) {
+          let sn = MS[d.state] || '?';
+          h += '<div class="state-val ' + (d.state==1?'state-running':'state-stopped') + '">' + sn + '</div>';
+          h += '<div class="controls">';
+          h += '<button class="btn btn-green btn-sm" onclick="doCmd('+d.id+',\'on\')">ON</button>';
+          h += '<button class="btn btn-red btn-sm" onclick="doCmd('+d.id+',\'off\')">OFF</button>';
+          h += '</div>';
+        }
+
+        // Sensor level
+        if (d.pct >= 0 && d.snsrType > 0) {
+          let pct = d.pct;
+          let lc = levelColor(pct);
+          h += '<div class="level-section">';
+          h += '<div class="level-row"><span class="level-label">Water Level</span><span class="level-val" style="color:'+lc+'">' + pct + '%</span></div>';
+          h += '<div class="level-bar"><div class="level-fill" style="width:'+pct+'%;background:'+lc+'"></div></div>';
+
+          // DIP dots
+          if (d.snsrType == 1 && d.snsrCount > 0) {
+            h += '<div class="dots">';
+            for (let s = 0; s < d.snsrCount; s++) {
+              let on = (d.bits >> s) & 1;
+              h += '<div class="dot ' + (on ? 'on' : 'off') + '"></div>';
+            }
+            h += '</div>';
+          }
+          h += '</div>';
+        }
+
+        // Stats
+        h += '<div class="stats">';
+        h += '<span>OK: ' + (d.ok||0) + '</span>';
+        h += '<span>Fail: ' + (d.fail||0) + '</span>';
+        h += '<span>Seen: ' + (d.ago||0) + 's ago</span>';
+        h += '</div>';
+      }
+
+      h += '</div>';
+    });
+  }
+
+  h += '</div>';
+
+  // Footer
+  h += '<div class="footer">SenseFlow Controller &bull; Connected to ' + baseUrl + '</div>';
+
+  document.getElementById('content').innerHTML = h;
+}
+
+function formatTime(sec) {
+  if (sec < 60) return sec + 's';
+  if (sec < 3600) return Math.floor(sec/60) + 'm ' + (sec%60) + 's';
+  return Math.floor(sec/3600) + 'h ' + Math.floor((sec%3600)/60) + 'm';
+}
+
+// ── Init ─────────────────────────────────────────
+window.onload = function() {
+  let saved = localStorage.getItem('sf_host');
+  if (saved) {
+    document.getElementById('hostInput').value = saved;
+    baseUrl = saved;
+    update();
+    updateTimer = setInterval(update, 3000);
+  }
+};
+</script>
+</body>
+</html>

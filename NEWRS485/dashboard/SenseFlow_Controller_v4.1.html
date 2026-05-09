@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>SenseFlow Controller v4</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui;background:#0f172a;color:#e2e8f0;min-height:100vh}
+.topbar{background:#1e293b;padding:10px 16px;display:flex;gap:8px;align-items:center;border-bottom:1px solid #334155;position:sticky;top:0;z-index:10}
+.topbar input{flex:1;padding:7px 12px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.container{max-width:850px;margin:0 auto;padding:12px}
+.card{background:#1e293b;border-radius:12px;padding:14px;margin-bottom:10px}
+.tabs{display:flex;gap:4px;margin-bottom:12px}
+.tab{padding:8px 16px;border-radius:8px 8px 0 0;border:none;font-size:12px;font-weight:600;cursor:pointer;color:#94a3b8;background:#0f172a}
+.tab.active{background:#1e293b;color:#0ea5e9}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700}
+.b-on{background:#16a34a;color:#fff}.b-off{background:#dc2626;color:#fff}
+.b-snr{background:#0ea5e9;color:#fff}.b-vlv{background:#8b5cf6;color:#fff}.b-mtr{background:#f59e0b;color:#fff}
+.btn{padding:6px 14px;border:none;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;margin:2px;color:#fff}
+.bg{background:#16a34a}.br{background:#dc2626}.bb{background:#2563eb}.by{background:#f59e0b}.bgy{background:#475569}
+.dev{background:#1e293b;border-radius:10px;padding:12px;margin-bottom:8px;border:1px solid #334155}
+.bar{background:#334155;border-radius:6px;height:12px;overflow:hidden;margin:4px 0}
+.fill{height:12px;border-radius:6px;transition:width 0.5s}
+.lb{color:#64748b;font-size:12px}
+.row{display:flex;justify-content:space-between;font-size:12px;padding:3px 0}
+select,input[type=number]{padding:6px 10px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;font-size:12px;margin:2px}
+.form-row{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}
+.form-label{font-size:11px;color:#64748b;min-width:80px}
+.section{margin:12px 0 6px;font-size:13px;font-weight:600;color:#64748b}
+.fault{background:#451a03;border:1px solid #92400e;border-radius:8px;padding:8px;margin:6px 0;font-size:12px;color:#fbbf24}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="dot" id="cDot" style="background:#dc2626"></span>
+  <input type="text" id="host" placeholder="Device name (e.g. senseflow-master)" value="">
+  <button class="btn bb" onclick="doConnect()">Connect</button>
+</div>
+<div class="container">
+  <div class="tabs">
+    <button class="tab active" onclick="showTab(0)">Dashboard</button>
+    <button class="tab" onclick="showTab(1)">Rules</button>
+    <button class="tab" onclick="showTab(2)">Pumps</button>
+    <button class="tab" onclick="showTab(3)">Schedules</button>
+  </div>
+  <div id="page0"></div>
+  <div id="page1" style="display:none"></div>
+  <div id="page2" style="display:none"></div>
+  <div id="page3" style="display:none"></div>
+</div>
+<script>
+var base='',D=null,R=null,tab=0;
+var CLS={1:'Valve',2:'Sensor',3:'Motor'},VS=['RECOVERY','OPENING','OPEN','CLOSING','CLOSED','FAULT','LS_ERR'],MS=['STOPPED','RUNNING'];
+var MODE=['MANUAL','AUTO','SCHEDULED'],FAULTS=['','Sensor','Valve','Pump','Offline','DryRun'];
+var SCHED_ST=['IDLE','PRIMING','DETECTING','RUNNING','RETRYING','SAFE_MODE'];
+
+function doConnect(){var h=document.getElementById('host').value.trim();if(!h)return;
+if(!h.includes(':')&&!h.includes('.'))h=h+'.local:7689';else if(!h.includes(':'))h=h+':7689';
+if(!h.startsWith('http'))h='http://'+h;base=h;localStorage.setItem('sf_host',h);up();}
+
+function api(u){return fetch(base+u).then(r=>r.json()).then(d=>{document.getElementById('cDot').style.background='#16a34a';return d}).catch(e=>{document.getElementById('cDot').style.background='#dc2626';throw e})}
+function doScan(){api('/mstatus?action=scan').catch(()=>{})}
+function doCmd(id,a){api('/mcmd?id='+id+'&action='+a).then(()=>setTimeout(up,500)).catch(()=>{})}
+function doMotor(s){api('/mmotor?set='+s).then(()=>setTimeout(up,500)).catch(()=>{})}
+function doMode(m){api('/mmode?set='+m).then(()=>setTimeout(up,500)).catch(()=>{})}
+function bc(p){return p>=75?'#16a34a':p>=50?'#f59e0b':p>=25?'#ea580c':'#dc2626'}
+function fmt(s){if(!s)return'0s';if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';return Math.floor(s/3600)+'h '+Math.floor((s%3600)/60)+'m'}
+
+function showTab(n){tab=n;cfgRendered=false;document.querySelectorAll('.tab').forEach((t,i)=>{t.className='tab'+(i==n?' active':'')});
+for(var i=0;i<4;i++)document.getElementById('page'+i).style.display=i==n?'':'none';render();}
+
+function devOpts(cls){var o='<option value="0">None</option>';if(!D||!D.devices)return o;
+D.devices.forEach(d=>{if(!cls||d.cls==cls)o+='<option value="'+d.id+'">ID:'+d.id+' '+(CLS[d.cls]||'?')+'</option>';});return o;}
+
+function up(){
+Promise.all([api('/mstatus'),api('/mrules')]).then(function(r){D=r[0];R=r[1];render();}).catch(()=>{
+document.getElementById('page0').innerHTML='<div class="card" style="text-align:center;color:#64748b">Cannot reach master</div>';});
+}
+
+var cfgRendered=false;
+function render(){
+if(!D)return;
+renderDashboard(); // always update dashboard data
+if(tab>0 && !cfgRendered){
+  if(tab==1)renderRules();
+  if(tab==2)renderPumps();
+  if(tab==3)renderSchedules();
+  cfgRendered=true; // don't re-render config tabs until tab switch or save
+}}
+
+function renderDashboard(){
+var m=D.mode||0,h='';
+h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center">';
+h+='<div><b style="font-size:18px;color:#0ea5e9">SenseFlow Master</b>';
+h+='<div class="lb">Devices: '+D.count+' | Mode: '+MODE[m]+' | Up: '+fmt(D.uptime)+'</div></div>';
+h+='<div><button class="btn bb" onclick="doScan()">Scan</button></div></div>';
+h+='<div style="margin-top:8px">';
+for(var i=0;i<3;i++)h+='<button class="btn '+(m==i?'bg':'bgy')+'" onclick="doMode('+i+')">'+MODE[i]+'</button> ';
+h+='</div></div>';
+
+if(D.devices&&D.devices.length>0){D.devices.forEach(function(v){
+h+='<div class="dev"><div style="display:flex;justify-content:space-between;align-items:center">';
+h+='<div><b>ID '+v.id+'</b> <span class="badge '+(v.cls==1?'b-vlv':v.cls==3?'b-mtr':'b-snr')+'">'+(CLS[v.cls]||'?')+'</span></div>';
+h+='<span class="badge '+(v.online?'b-on':'b-off')+'">'+(v.online?'ONLINE':'OFFLINE')+'</span></div>';
+if(v.online){
+if(v.cls==1){var sn=VS[v.state]||'?',sc=v.state==2?'#16a34a':v.state==4?'#dc2626':'#3b82f6';
+h+='<div style="font-size:18px;font-weight:700;color:'+sc+';margin:4px 0">'+sn+'</div>';
+if(m==0){h+='<button class="btn bg" onclick="doCmd('+v.id+',\'open\')">OPEN</button>';
+h+='<button class="btn br" onclick="doCmd('+v.id+',\'close\')">CLOSE</button>';
+if(v.state==5||v.state==0)h+='<button class="btn bgy" onclick="doCmd('+v.id+',\'reset\')">RESET</button>';}}
+if(v.cls==3){var mn=MS[v.state]||'?',mc=v.state==1?'#16a34a':'#64748b';
+h+='<div style="font-size:18px;font-weight:700;color:'+mc+';margin:4px 0">'+mn+'</div>';
+if(m==0){h+='<button class="btn bg" onclick="doCmd('+v.id+',\'on\')">ON</button>';
+h+='<button class="btn br" onclick="doCmd('+v.id+',\'off\')">OFF</button>';}}
+if(v.pct>=0&&v.pct<255){var p=v.pct,c=bc(p);
+h+='<div style="margin-top:6px"><div class="row"><span class="lb">Level</span><span style="font-weight:700;color:'+c+'">'+p+'%</span></div>';
+h+='<div class="bar"><div class="fill" style="width:'+p+'%;background:'+c+'"></div></div></div>';}}
+h+='</div>';});}
+else h+='<div class="dev" style="text-align:center;color:#475569">No devices. Scan bus.</div>';
+document.getElementById('page0').innerHTML=h;
+}
+
+function renderRules(){
+if(!R)return;var h='';
+h+='<div class="section">TANK GROUPS (Sensor → Valve → Pump)</div>';
+for(var i=0;i<R.groups.length;i++){var g=R.groups[i];
+if(!g.s&&i>5)continue;
+h+='<div class="dev"><b>Group '+i+'</b>'+(g.en?' <span class="badge b-on">ON</span>':' <span class="badge b-off">OFF</span>');
+if(g.fault)h+=' <span class="badge" style="background:#f59e0b;color:#000">FAULT: '+FAULTS[g.fr]+'</span> <button class="btn bgy" onclick="resetFault('+i+')">Reset</button>';
+h+='<div class="form-row"><span class="form-label">Sensor</span><select id="gs'+i+'">';
+h+='<option value="0"'+(g.s==0?' selected':'')+'>None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0)h+='<option value="'+dv.id+'"'+(dv.id==g.s?' selected':'')+'>ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)</option>';});
+h+='</select>';
+h+='<span class="form-label">Valve</span><select id="gv'+i+'">';
+h+='<option value="0"'+(g.v==0?' selected':'')+'>None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==1)h+='<option value="'+dv.id+'"'+(dv.id==g.v?' selected':'')+'>ID:'+dv.id+' Valve</option>';});
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Pump</span><select id="gp'+i+'">';
+h+='<option value="255"'+(g.p==255?' selected':'')+'>None</option>';
+for(var j=0;j<R.pumps.length;j++){if(R.pumps[j].id)h+='<option value="'+j+'"'+(g.p==j?' selected':'')+'>Pump '+j+' (ID:'+R.pumps[j].id+')</option>';}
+h+='</select></div>';
+// Build Low/High based on sensor type
+var sdev=null;
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.id==g.s)sdev=dv;});
+var levels=null;
+var DIP_PCT=[[],[100],[50,100],[33,67,100],[25,50,75,100],[20,40,60,80,100],[17,33,50,67,83,100]];
+if(sdev&&sdev.snsrType==1&&sdev.snsrCount>=1&&sdev.snsrCount<=6)levels=[0].concat(DIP_PCT[sdev.snsrCount]);
+h+='<div class="form-row"><span class="form-label">Low (&le;)</span>';
+if(levels){h+='<select id="glo'+i+'">';levels.forEach(function(lv){h+='<option value="'+lv+'"'+(lv==g.lo?' selected':'')+'>'+lv+'%</option>';});h+='</select>';}
+else{h+='<input type="number" id="glo'+i+'" value="'+g.lo+'" min="0" max="100" style="width:60px">%';}
+h+='<span class="form-label">High (&ge;)</span>';
+if(levels){h+='<select id="ghi'+i+'">';levels.forEach(function(lv){h+='<option value="'+lv+'"'+(lv==g.hi?' selected':'')+'>'+lv+'%</option>';});h+='</select>';}
+else{h+='<input type="number" id="ghi'+i+'" value="'+g.hi+'" min="0" max="100" style="width:60px">%';}
+h+='<label style="font-size:11px;margin-left:8px"><input type="checkbox" id="gen'+i+'"'+(g.en?' checked':'')+' style="margin-right:4px">Enabled</label>';
+h+='<button class="btn bb" onclick="saveGroup('+i+')">Save</button></div></div>';}
+document.getElementById('page1').innerHTML=h;
+}
+
+function renderPumps(){
+if(!R)return;var h='';
+h+='<div class="section">PUMP CONFIGURATION</div>';
+for(var i=0;i<R.pumps.length;i++){var p=R.pumps[i];
+h+='<div class="dev"><b>Pump '+i+'</b>'+(p.en?' <span class="badge b-on">ON</span>':' <span class="badge b-off">OFF</span>');
+if(p.run)h+=' <span class="badge" style="background:#16a34a;color:#fff">RUNNING</span>';
+if(p.dry)h+=' <span class="badge" style="background:#f59e0b;color:#000">DRY RUN</span>';
+if(p.cool)h+=' <span class="badge" style="background:#3b82f6;color:#fff">COOLDOWN</span>';
+h+='<div class="form-row"><span class="form-label">Motor ID</span><select id="pid'+i+'">';
+h+='<option value="0">None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==3)h+='<option value="'+dv.id+'"'+(dv.id==p.id?' selected':'')+'>ID:'+dv.id+' Motor</option>';});
+h+='<option value="255"'+(p.id==255?' selected':'')+'>Local GPIO</option>';
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Ground Sensor</span><select id="pgs'+i+'">';
+h+='<option value="0"'+(p.gs==0?' selected':'')+'>None</option>';
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0)h+='<option value="'+dv.id+'"'+(dv.id==p.gs?' selected':'')+'>ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)</option>';});
+h+='</select>';
+h+='<span class="form-label">Min Level</span><input type="number" id="pgl'+i+'" value="'+p.gl+'" min="0" max="100" style="width:60px">%</div>';
+h+='<div class="form-row"><span class="form-label">Min Valves</span><input type="number" id="pmv'+i+'" value="'+p.mv+'" min="1" max="10" style="width:50px">';
+h+='<span class="form-label">Close Before</span><input type="number" id="pcb'+i+'" value="'+p.cb+'" min="1" max="10" style="width:50px"></div>';
+h+='<div class="form-row"><span class="form-label">Max Run</span><input type="number" id="pmr'+i+'" value="'+p.mr+'" min="0" max="999" style="width:60px"> min';
+h+='<span class="form-label">Cooldown</span><input type="number" id="pcd'+i+'" value="'+p.cd+'" min="0" max="60" style="width:50px"> min</div>';
+h+='<div class="form-row"><label style="font-size:11px"><input type="checkbox" id="pen'+i+'"'+(p.en?' checked':'')+' style="margin-right:4px">Enabled</label>';
+h+='<button class="btn bb" onclick="savePump('+i+')">Save</button></div></div>';}
+document.getElementById('page2').innerHTML=h;
+}
+
+function renderSchedules(){
+if(!R)return;var h='';
+h+='<div class="section">SCHEDULES</div>';
+var days=['M','T','W','T','F','S','S'];
+for(var i=0;i<R.schedules.length;i++){var s=R.schedules[i];
+h+='<div class="dev"><b>Schedule '+i+'</b>'+(s.en?' <span class="badge b-on">ON</span>':' <span class="badge b-off">OFF</span>');
+h+=' <span class="badge bgy" style="color:#e2e8f0">'+SCHED_ST[s.st]+'</span>';
+if(s.at>0)h+=' Attempt: '+s.at+'/'+s.rc;
+h+='<div class="form-row"><span class="form-label">Pump</span><select id="sp'+i+'">';
+h+='<option value="255">None</option>';
+for(var j=0;j<R.pumps.length;j++){if(R.pumps[j].id)h+='<option value="'+j+'"'+(s.p==j?' selected':'')+'>Pump '+j+'</option>';}
+h+='</select></div>';
+h+='<div class="form-row"><span class="form-label">Start</span><input type="number" id="ssh'+i+'" value="'+s.sh+'" min="0" max="23" style="width:50px">:';
+h+='<input type="number" id="ssm'+i+'" value="'+s.sm+'" min="0" max="59" style="width:50px">';
+h+='<span class="form-label">End</span><input type="number" id="seh'+i+'" value="'+s.eh+'" min="0" max="23" style="width:50px">:';
+h+='<input type="number" id="sem'+i+'" value="'+s.em+'" min="0" max="59" style="width:50px"></div>';
+h+='<div class="form-row"><span class="form-label">Days</span>';
+for(var j=0;j<7;j++){var chk=(s.dw>>j)&1;
+h+='<label style="font-size:11px;padding:2px 6px;background:'+(chk?'#2563eb':'#334155')+';border-radius:4px;cursor:pointer">';
+h+='<input type="checkbox" id="sdw'+i+'_'+j+'"'+(chk?' checked':'')+' style="display:none">'+days[j]+'</label>';}
+h+='</div>';
+h+='<div class="form-row"><span class="form-label">Priming</span><input type="number" id="spr'+i+'" value="'+s.pr+'" min="0" max="120" style="width:50px">s';
+h+='<span class="form-label">Debounce</span><input type="number" id="sdb'+i+'" value="'+s.db+'" min="0" max="60" style="width:50px">s</div>';
+h+='<div class="form-row"><span class="form-label">Retries</span><input type="number" id="src'+i+'" value="'+s.rc+'" min="0" max="10" style="width:50px">';
+h+='<span class="form-label">Retry Gap</span><input type="number" id="srd'+i+'" value="'+s.rd+'" min="0" max="30" style="width:50px"> min</div>';
+h+='<div class="form-row"><span class="form-label">Water Min</span><input type="number" id="swl'+i+'" value="'+s.wl+'" min="0" max="100" style="width:50px">%';
+h+='<label style="font-size:11px;margin-left:8px"><input type="checkbox" id="sen'+i+'"'+(s.en?' checked':'')+' style="margin-right:4px">Enabled</label>';
+h+='<button class="btn bb" onclick="saveSched('+i+')">Save</button></div></div>';}
+document.getElementById('page3').innerHTML=h;
+}
+
+function saveGroup(i){
+var s=gv('gs'+i),v=gv('gv'+i),p=gv('gp'+i),lo=gv('glo'+i),hi=gv('ghi'+i),en=gc('gen'+i)?1:0;
+api('/msetgroup?idx='+i+'&s='+s+'&v='+v+'&p='+p+'&lo='+lo+'&hi='+hi+'&en='+en).then(()=>{cfgRendered=false;setTimeout(up,500)}).catch(()=>{});
+}
+function savePump(i){
+var id=gv('pid'+i),gs=gv('pgs'+i),gl=gv('pgl'+i),mv=gv('pmv'+i),cb=gv('pcb'+i),mr=gv('pmr'+i),cd=gv('pcd'+i),en=gc('pen'+i)?1:0;
+api('/msetpump?idx='+i+'&id='+id+'&gs='+gs+'&gl='+gl+'&mv='+mv+'&cb='+cb+'&mr='+mr+'&cd='+cd+'&en='+en).then(()=>{cfgRendered=false;setTimeout(up,500)}).catch(()=>{});
+}
+function saveSched(i){
+var p=gv('sp'+i),sh=gv('ssh'+i),sm=gv('ssm'+i),eh=gv('seh'+i),em=gv('sem'+i);
+var pr=gv('spr'+i),db=gv('sdb'+i),rc=gv('src'+i),rd=gv('srd'+i),wl=gv('swl'+i),en=gc('sen'+i)?1:0;
+var dw=0;for(var j=0;j<7;j++)if(gc('sdw'+i+'_'+j))dw|=(1<<j);
+api('/msetsched?idx='+i+'&p='+p+'&sh='+sh+'&sm='+sm+'&eh='+eh+'&em='+em+'&dw='+dw+'&pr='+pr+'&db='+db+'&rc='+rc+'&rd='+rd+'&wl='+wl+'&en='+en).then(()=>{cfgRendered=false;setTimeout(up,500)}).catch(()=>{});
+}
+function resetFault(i){api('/mresetfault?idx='+i).then(()=>{setTimeout(up,500)}).catch(()=>{});}
+
+function gv(id){var e=document.getElementById(id);return e?e.value:0;}
+function gc(id){var e=document.getElementById(id);return e?e.checked:false;}
+
+window.onload=function(){var s=localStorage.getItem('sf_host');if(s){document.getElementById('host').value=s;base=s;up();setInterval(up,3000);}};
+</script>
+</body>
+</html>

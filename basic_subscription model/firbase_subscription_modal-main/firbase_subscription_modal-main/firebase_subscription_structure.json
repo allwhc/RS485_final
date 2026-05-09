@@ -1,0 +1,252 @@
+{
+  "deviceCatalog": {
+    "TM_D48C49E3AF7C": {
+      "chipId": "D48C49E3AF7C1234567890",
+      "createdAt": 1705123456,
+      "createdBy": "admin",
+      "deviceType": "tank_monitor",
+      "firmwareVersion": "3.0.0",
+      "isActive": true,
+      "macAddress": "D48C49E3AF7C",
+      "manufacturingDate": "2024-01-15",
+      "_adminFields": {
+        "deviceName": "Tank Monitor - Living Room",
+        "serialNumber": "TM-20240115-001",
+        "batchNumber": "BATCH-001",
+        "location": "Home - Living Room",
+        "notes": "Subscription model device - Family shared",
+        "registrationIP": "192.168.1.100"
+      }
+    },
+    "TM_AABBCCDDEEFF": {
+      "chipId": "AABBCCDDEEFF9876543210",
+      "createdAt": 1705123500,
+      "createdBy": "admin", 
+      "deviceType": "tank_monitor",
+      "firmwareVersion": "3.0.0",
+      "isActive": true,
+      "macAddress": "AABBCCDDEEFF",
+      "manufacturingDate": "2024-01-15",
+      "_adminFields": {
+        "deviceName": "Tank Monitor - Kitchen",
+        "serialNumber": "TM-20240115-002", 
+        "batchNumber": "BATCH-001",
+        "location": "Home - Kitchen",
+        "notes": "Subscription model device - Kitchen tank",
+        "registrationIP": "192.168.1.101"
+      }
+    },
+    "TM_1122334455AA": {
+      "chipId": "1122334455AA0987654321",
+      "createdAt": 1705123600,
+      "createdBy": "admin",
+      "deviceType": "tank_monitor", 
+      "firmwareVersion": "3.0.0",
+      "isActive": true,
+      "macAddress": "1122334455AA",
+      "manufacturingDate": "2024-01-15",
+      "_adminFields": {
+        "deviceName": "Tank Monitor - Office",
+        "serialNumber": "TM-20240115-003",
+        "batchNumber": "BATCH-002", 
+        "location": "Office Building - Floor 2",
+        "notes": "Office shared device",
+        "registrationIP": "10.0.1.50"
+      }
+    }
+  },
+  
+  "devices": {
+    "TM_D48C49E3AF7C": {
+      "data": {
+        "waterLevel": 85.3,
+        "timestamp": 1705123600,
+        "dateTime": "2024-01-15 14:30:00",
+        "deviceId": "TM_D48C49E3AF7C"
+      },
+      "controls": {
+        "ledControl": false,
+        "ledStatus": false,
+        "lastControlledBy": "user123",
+        "lastControlledAt": 1705123580
+      },
+      "info": {
+        "deviceName": "Tank Monitor - Living Room",
+        "totalSubscribers": 3,
+        "createdAt": 1705123456,
+        "firstDataAt": 1705123500,
+        "lastDataAt": 1705123600
+      },
+      "subscribers": {
+        "mAQd3Cz4dSMDP55petLpd0uvcZC2": {
+          "subscribedAt": 1705123400,
+          "role": "owner"
+        },
+        "nBRe4Dz5eTNEQ66qfuMqe1pvdZD3": {
+          "subscribedAt": 1705123450,
+          "role": "member"
+        },
+        "oCTf5Ez6fUOFR77rgvNrf2qweZE4": {
+          "subscribedAt": 1705123480,
+          "role": "member"
+        }
+      }
+    },
+    "TM_AABBCCDDEEFF": {
+      "data": {
+        "waterLevel": 67.8,
+        "timestamp": 1705123620,
+        "dateTime": "2024-01-15 14:30:20", 
+        "deviceId": "TM_AABBCCDDEEFF"
+      },
+      "controls": {
+        "ledControl": true,
+        "ledStatus": true,
+        "lastControlledBy": "user456",
+        "lastControlledAt": 1705123600
+      },
+      "info": {
+        "deviceName": "Tank Monitor - Kitchen",
+        "totalSubscribers": 2,
+        "createdAt": 1705123500,
+        "firstDataAt": 1705123550,
+        "lastDataAt": 1705123620
+      },
+      "subscribers": {
+        "pDUg6Fz7gVPGS88shkOrg3rwfZF5": {
+          "subscribedAt": 1705123500,
+          "role": "owner"
+        },
+        "qEVh7Gz8hWQHT99tilPsh4sxgZG6": {
+          "subscribedAt": 1705123520,
+          "role": "member"
+        }
+      }
+    },
+    "TM_1122334455AA": {
+      "data": {
+        "waterLevel": 42.1,
+        "timestamp": 1705123650,
+        "dateTime": "2024-01-15 14:30:50",
+        "deviceId": "TM_1122334455AA"
+      },
+      "controls": {
+        "ledControl": false,
+        "ledStatus": false,
+        "lastControlledBy": null,
+        "lastControlledAt": null
+      },
+      "info": {
+        "deviceName": "Tank Monitor - Office", 
+        "totalSubscribers": 1,
+        "createdAt": 1705123600,
+        "firstDataAt": 1705123630,
+        "lastDataAt": 1705123650
+      },
+      "subscribers": {
+        "rFWi8Hz9iXRIU00ujmQti5tyhZH7": {
+          "subscribedAt": 1705123610,
+          "role": "owner"
+        }
+      }
+    }
+  },
+
+  "users": {
+    "mAQd3Cz4dSMDP55petLpd0uvcZC2": {
+      "email": "john.smith@example.com",
+      "name": "John Smith",
+      "createdAt": 1705123300,
+      "lastLogin": 1705123590,
+      "subscriptions": {
+        "TM_D48C49E3AF7C": {
+          "subscribedAt": 1705123400,
+          "deviceName": "Living Room Tank",
+          "notifications": true
+        }
+      }
+    },
+    "nBRe4Dz5eTNEQ66qfuMqe1pvdZD3": {
+      "email": "sarah.johnson@example.com", 
+      "name": "Sarah Johnson",
+      "createdAt": 1705123350,
+      "lastLogin": 1705123600,
+      "subscriptions": {
+        "TM_D48C49E3AF7C": {
+          "subscribedAt": 1705123450,
+          "deviceName": "Family Tank - Living Room",
+          "notifications": false
+        }
+      }
+    },
+    "oCTf5Ez6fUOFR77rgvNrf2qweZE4": {
+      "email": "mike.davis@example.com",
+      "name": "Mike Davis", 
+      "createdAt": 1705123400,
+      "lastLogin": 1705123580,
+      "subscriptions": {
+        "TM_D48C49E3AF7C": {
+          "subscribedAt": 1705123480,
+          "deviceName": "Home Water Tank",
+          "notifications": true
+        }
+      }
+    },
+    "pDUg6Fz7gVPGS88shkOrg3rwfZF5": {
+      "email": "alice.wilson@example.com",
+      "name": "Alice Wilson",
+      "createdAt": 1705123420,
+      "lastLogin": 1705123610,
+      "subscriptions": {
+        "TM_AABBCCDDEEFF": {
+          "subscribedAt": 1705123500,
+          "deviceName": "Kitchen Tank Monitor",
+          "notifications": true
+        }
+      }
+    },
+    "qEVh7Gz8hWQHT99tilPsh4sxgZG6": {
+      "email": "bob.taylor@example.com", 
+      "name": "Bob Taylor",
+      "createdAt": 1705123450,
+      "lastLogin": 1705123620,
+      "subscriptions": {
+        "TM_AABBCCDDEEFF": {
+          "subscribedAt": 1705123520,
+          "deviceName": "Kitchen Water Level",
+          "notifications": false
+        }
+      }
+    },
+    "rFWi8Hz9iXRIU00ujmQti5tyhZH7": {
+      "email": "carol.brown@company.com",
+      "name": "Carol Brown",
+      "createdAt": 1705123500,
+      "lastLogin": 1705123640,
+      "subscriptions": {
+        "TM_1122334455AA": {
+          "subscribedAt": 1705123610,
+          "deviceName": "Office Water Tank",
+          "notifications": true
+        }
+      }
+    }
+  },
+
+  "_metadata": {
+    "version": "3.0.0",
+    "model": "subscription",
+    "description": "Tank Monitor Subscription Model - No Pairing Codes",
+    "lastUpdated": 1705123650,
+    "totalDevices": 3,
+    "totalUsers": 6,
+    "totalSubscriptions": 6,
+    "features": {
+      "directDeviceAccess": true,
+      "multiUserSharing": true,
+      "pairingCodes": false,
+      "realTimeControl": true,
+      "lastCommandWins": true
+    }
+  }
+}

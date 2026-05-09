@@ -1,0 +1,34 @@
+#######################################
+# Syntax Coloring Map for MvsOTA
+#######################################
+
+#######################################
+# Class (KEYWORD1)
+#######################################
+
+MvsOTA	KEYWORD1
+
+#######################################
+# Methods (KEYWORD2)
+#######################################
+
+begin	KEYWORD2
+handle	KEYWORD2
+isUpdating	KEYWORD2
+onStart	KEYWORD2
+onProgress	KEYWORD2
+onEnd	KEYWORD2
+onError	KEYWORD2
+getVersion	KEYWORD2
+getDeviceName	KEYWORD2
+setDeviceName	KEYWORD2
+getFirmwareCode	KEYWORD2
+setFirmwareCode	KEYWORD2
+
+#######################################
+# Constants (LITERAL1)
+#######################################
+
+MVSOTA_DEFAULT_PORT	LITERAL1
+MVSOTA_BUFFER_SIZE	LITERAL1
+MVSOTA_TIMEOUT_MS	LITERAL1

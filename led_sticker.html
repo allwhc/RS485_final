@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', 'Segoe UI', Arial, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact; background: #fff; }
+  .card { width: 90mm; height: 90mm; background: #fff; overflow: hidden; }
+  @media screen { body { background: #e8eaf0; display: flex; justify-content: center; align-items: center; min-height: 100vh; } .card { border-radius: 10px; box-shadow: 0 8px 32px rgba(0,0,0,0.18); } }
+  @media print { body { margin: 0; padding: 0; } .card { border-radius: 0; } @page { margin: 0; size: 90mm 90mm; } }
+
+  .header { background: linear-gradient(135deg, #0f172a, #1e3a5f); padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; }
+  .header .left .title { font-size: 10px; font-weight: 800; color: #fff; letter-spacing: 0.8px; text-transform: uppercase; }
+  .header .left .sub { font-size: 6px; color: #7dd3fc; margin-top: 1px; font-weight: 500; }
+  .led-wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; flex-shrink: 0; }
+  .led-wrap span { font-size: 5px; color: #7dd3fc; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; }
+  .led-hole { width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid #fff; background: rgba(255,255,255,0.6); box-shadow: 0 0 12px rgba(255,255,255,0.5), inset 0 0 10px rgba(255,255,255,0.5); }
+
+  .sl { display: flex; align-items: center; gap: 5px; padding: 4px 12px 3px; }
+  .sl .ln { flex: 1; height: 1px; }
+  .sl .t { font-size: 6.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; white-space: nowrap; }
+  .sl .p { font-size: 5.5px; font-weight: 700; padding: 1px 5px; border-radius: 10px; }
+  .s1 .ln { background: #3b82f6; } .s1 .t { color: #1e40af; } .s1 .p { background: #dbeafe; color: #1d4ed8; }
+  .s2 .ln { background: #0d9488; } .s2 .t { color: #0f766e; } .s2 .p { background: #ccfbf1; color: #0f766e; }
+
+  .lv { padding: 0 12px 6px; }
+  .bar { height: 12px; border-radius: 20px; background: linear-gradient(to right, #ff0000 0%, #ff5000 25%, #ffc800 50%, #00e5ff 75%, #00c800 100%); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+  .ticks { display: flex; justify-content: space-between; margin-top: 2px; padding: 0 2px; font-size: 5.5px; color: #94a3b8; font-weight: 600; }
+  .chips { display: flex; justify-content: space-between; margin-top: 3px; }
+  .chip { display: flex; flex-direction: column; align-items: center; gap: 1.5px; }
+  .chip .d { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+  .chip .l { font-size: 5.5px; color: #475569; font-weight: 700; }
+
+  .mid-row { display: flex; gap: 8px; padding: 6px 12px; align-items: stretch; }
+  .err-col { flex: 1; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
+  .erow { display: flex; align-items: center; gap: 5px; border-radius: 4px; padding: 4px 6px; border-left: 2.5px solid; }
+  .erow .ed { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .erow .et { font-size: 6px; font-weight: 700; line-height: 1.2; }
+  .qr-area { width: 62px; height: 62px; border-radius: 4px; background: #f9fafb; flex-shrink: 0; }
+  .qr-area span { font-size: 5px; color: #cbd5e1; font-weight: 600; text-transform: uppercase; text-align: center; line-height: 1.3; }
+
+  .st { padding: 0 12px 5px; display: flex; justify-content: space-between; gap: 3px; }
+  .si { display: flex; flex-direction: column; align-items: center; gap: 1.5px; flex: 1; }
+  .si .bd { width: 12px; height: 12px; border-radius: 50%; position: relative; }
+  .si .bd::after { content: ''; position: absolute; inset: -2.5px; border-radius: 50%; border: 1px dashed; opacity: 0.4; }
+  .si .bl { background: #2563eb; box-shadow: 0 0 4px #3b82f6; } .si .bl::after { border-color: #2563eb; }
+  .si .pk { background: #ff0064; box-shadow: 0 0 4px #ff0064; } .si .pk::after { border-color: #ff0064; }
+  .si .wh { background: #e2e8f0; border: 1px solid #cbd5e1; } .si .wh::after { border-color: #94a3b8; }
+  .si .nm { font-size: 6.5px; font-weight: 800; color: #0f172a; }
+  .si .ds { font-size: 5px; color: #64748b; text-align: center; line-height: 1.2; font-weight: 600; }
+
+  .note { margin: 0 12px 5px; background: #f0fdf4; border-radius: 3px; padding: 2.5px 6px; font-size: 5.5px; color: #166534; font-weight: 600; border-left: 2px solid #22c55e; }
+
+  .footer { background: linear-gradient(135deg, #0f172a, #1e3a5f); padding: 5px 12px; display: flex; justify-content: center; align-items: center; }
+  .footer .ur { font-size: 8px; color: #7dd3fc; font-weight: 700; letter-spacing: 0.5px; }
+</style>
+</head>
+<body>
+<div class="card">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="left">
+      <div class="title">SenseFlow Node</div>
+      <div class="sub">LED Status Guide</div>
+    </div>
+    <div class="led-wrap">
+      <span>see here ↓</span>
+      <div class="led-hole"></div>
+    </div>
+  </div>
+
+  <!-- Stage 1 -->
+  <div class="sl s1" style="margin-top:5px"><div class="ln"></div><span class="t">Stage 1</span><span class="p">30s · Tank Level</span><div class="ln"></div></div>
+  <div class="lv">
+    <div class="bar"></div>
+    <div class="ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
+    <div class="chips">
+      <div class="chip"><div class="d" style="background:#ff0000"></div><span class="l">Empty</span></div>
+      <div class="chip"><div class="d" style="background:#ff5000"></div><span class="l">Low</span></div>
+      <div class="chip"><div class="d" style="background:#ffc800"></div><span class="l">Half</span></div>
+      <div class="chip"><div class="d" style="background:#00e5ff"></div><span class="l">Good</span></div>
+      <div class="chip"><div class="d" style="background:#00c800"></div><span class="l">Full</span></div>
+    </div>
+  </div>
+
+  <!-- Error indicators + QR area side by side -->
+  <div class="mid-row">
+    <div class="err-col">
+      <div class="erow" style="background:#fdf4ff;border-left-color:#a855f7">
+        <div class="ed" style="background:#9333ea;box-shadow:0 0 4px #a855f7"></div>
+        <span class="et" style="color:#7e22ce">Purple — Error</span>
+      </div>
+      <div class="erow" style="background:#fef2f2;border-left-color:#ef4444">
+        <div class="ed" style="background:#ef4444;box-shadow:0 0 4px #ef4444"></div>
+        <span class="et" style="color:#dc2626">Red — Cloud</span>
+      </div>
+    </div>
+    <div class="qr-area"></div>
+  </div>
+
+  <!-- Stage 2 -->
+  <div class="sl s2"><div class="ln"></div><span class="t">Stage 2</span><span class="p">5s · System</span><div class="ln"></div></div>
+  <div class="st">
+    <div class="si"><div class="bd bl"></div><span class="nm">Blue</span><span class="ds">WiFi +<br>Internet</span></div>
+    <div class="si"><div class="bd pk"></div><span class="nm">Pink</span><span class="ds">No<br>Internet</span></div>
+    <div class="si"><div class="bd wh"></div><span class="nm">White</span><span class="ds">No<br>WiFi</span></div>
+  </div>
+  <!-- Footer -->
+  <div class="footer"><img src="logo_onnly-removebg-preview.png" style="height:12px;width:auto;margin-right:4px;vertical-align:middle"><span class="ur">senseflow.in</span></div>
+
+</div>
+</body>
+</html>

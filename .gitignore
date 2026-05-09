@@ -1,0 +1,35 @@
+# Exclude separate cloud project (has its own repo)
+senseflow-cloud/
+
+# Backup snapshots
+*.bak
+*.bak.*
+
+# Arduino / esp32 build outputs
+build/
+*.elf
+*.bin.tmp
+*.map
+*.hex.tmp
+*.partitions.bin
+*.bootloader.bin
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Python helpers (temp scripts)
+*.pyc
+__pycache__/
+
+# Dashboard temp / logs
+*.log
+
+# Stray serial-monitor files from PowerShell typos (COM4, COM5, COM12...)
+COM[0-9]*
+

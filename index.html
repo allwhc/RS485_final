@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SenseFlow — RHINE CHS LTD</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'DM Sans', sans-serif; background: #eef2f7; min-height: 100vh; color: #1e293b; }
+
+  /* HEADER */
+  .hdr { background: rgba(255,255,255,0.85); backdrop-filter: blur(20px); border-bottom: 1px solid rgba(148,163,184,0.15); padding: 10px 20px; position: sticky; top: 0; z-index: 100; }
+  .hdr-inner { max-width: 1600px; margin: 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .logo-txt { line-height: 1; }
+  .logo-txt .brand { font-size: 17px; font-weight: 800; color: #0f172a; letter-spacing: -0.03em; }
+  .logo-txt .sub { font-size: 8px; color: #94a3b8; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; font-size: 10px; font-weight: 700; white-space: nowrap; font-family: 'JetBrains Mono', monospace; }
+  .pill-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .pills { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+
+  /* MAIN */
+  .main { max-width: 1600px; margin: 0 auto; padding: 16px 20px 40px; }
+
+  /* MODE BAR */
+  .modebar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+  .modetabs { display: flex; border-radius: 12px; overflow: hidden; border: 1px solid rgba(148,163,184,0.2); }
+  .modetab { padding: 8px 22px; border: none; cursor: pointer; font-size: 12px; font-weight: 700; font-family: 'DM Sans', sans-serif; transition: all 0.25s; }
+  .mode-desc { flex: 1; font-size: 11px; color: #64748b; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.5); border: 1px solid rgba(148,163,184,0.1); min-width: 160px; }
+  .thresh-btns { display: flex; gap: 8px; }
+  .thresh-btn { padding: 7px 14px; border-radius: 9px; border: none; cursor: pointer; font-size: 11px; font-weight: 700; font-family: 'DM Sans', sans-serif; transition: all 0.2s; }
+
+  /* FILTERS */
+  .filters { display: flex; gap: 8px; margin-bottom: 16px; }
+  .ftab { padding: 7px 20px; border-radius: 20px; border: none; cursor: pointer; font-size: 12px; font-weight: 700; font-family: 'DM Sans', sans-serif; transition: all 0.25s; letter-spacing: 0.02em; }
+
+  /* SECTION HEADER */
+  .sec-hdr { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sec-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 10px; border-radius: 8px; white-space: nowrap; }
+  .sec-line { flex: 1; height: 1px; }
+  .sec-note { font-size: 9px; color: #94a3b8; }
+
+  /* TANK GRID */
+  .tank-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; margin-bottom: 18px; }
+  @media (max-width: 1100px) { .tank-grid { grid-template-columns: repeat(4, 1fr); } }
+  @media (max-width: 700px) { .tank-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 500px) { .tank-grid { grid-template-columns: repeat(2, 1fr); } }
+
+  .tank-card {
+    background: rgba(255,255,255,0.65); backdrop-filter: blur(16px);
+    border-radius: 16px; padding: 14px 11px 11px;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    position: relative; transition: all 0.3s;
+    border: 1.5px solid rgba(148,163,184,0.18);
+  }
+  .filling-badge {
+    position: absolute; top: -7px; right: -7px;
+    padding: 2px 7px; border-radius: 10px; font-size: 8px; font-weight: 700; color: white;
+    letter-spacing: 0.05em;
+    animation: pulse 2s infinite;
+  }
+  .valve-badge { display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; width: 100%; justify-content: center; }
+  .clean-badge { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 7px; border-radius: 7px; font-size: 8.5px; font-weight: 700; width: 100%; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; }
+  .tank-action-btn { width: 100%; padding: 6px 0; border-radius: 9px; border: none; cursor: pointer; font-size: 10px; font-weight: 700; font-family: 'DM Sans', sans-serif; transition: all 0.2s; }
+  .tank-wing { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+  .tank-id { font-size: 8.5px; color: #94a3b8; font-family: 'JetBrains Mono', monospace; }
+
+  /* BOTTOM */
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr 1.8fr; gap: 14px; margin-top: 4px; }
+  @media (max-width: 1000px) { .bottom-grid { grid-template-columns: 1fr 1fr; } .bottom-grid .log-card { grid-column: 1 / -1; } }
+  @media (max-width: 640px) { .bottom-grid { grid-template-columns: 1fr; } }
+
+  .card { background: rgba(255,255,255,0.6); backdrop-filter: blur(16px); border-radius: 16px; border: 1px solid rgba(148,163,184,0.12); padding: 16px; }
+  .card-title { font-size: 10px; font-weight: 700; color: #94a3b8; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 12px; }
+
+  /* PUMP CARD */
+  .pump-icon-wrap { width: 44px; height: 44px; border-radius: 13px; display: flex; align-items: center; justify-content: center; transition: all 0.3s; }
+  .pump-badge { font-size: 8.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; }
+  .runtime-block { border-radius: 10px; padding: 9px 11px 7px; margin-bottom: 8px; }
+  .runtime-big { font-size: 18px; font-weight: 800; font-family: 'JetBrains Mono', monospace; }
+  .runtime-bar-wrap { height: 3px; border-radius: 2px; background: rgba(148,163,184,0.12); overflow: hidden; margin-top: 4px; }
+  .runtime-bar-fill { height: 100%; border-radius: 2px; transition: width 0.5s; }
+  .monthly-block { border-radius: 10px; padding: 9px 11px 7px; background: rgba(148,163,184,0.02); border: 1px solid rgba(148,163,184,0.06); }
+  .bar-chart { display: flex; align-items: flex-end; gap: 5px; height: 56px; margin-top: 6px; }
+  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; height: 100%; justify-content: flex-end; }
+  .bar-val { font-size: 7px; font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+  .bar-rect { width: 100%; min-height: 3px; border-radius: 3px; transition: height 0.5s; }
+  .bar-lbl { font-size: 7px; font-weight: 500; }
+  .pump-ctrl-btn { padding: 7px 14px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; font-size: 10px; font-weight: 700; font-family: 'DM Sans', sans-serif; transition: all 0.2s; }
+
+  /* LOG */
+  .log-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .log-list::-webkit-scrollbar { width: 3px; }
+  .log-list::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.2); border-radius: 2px; }
+  .log-row { display: flex; align-items: flex-start; gap: 9px; padding: 7px 11px; border-radius: 9px; }
+  .log-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+  .log-action { font-size: 11px; font-weight: 600; color: #1e293b; }
+  .log-tank { font-size: 10px; color: #64748b; margin-top: 1px; }
+  .log-time { font-size: 9px; color: #94a3b8; font-family: 'JetBrains Mono', monospace; }
+  .log-sys-tag { font-size: 7.5px; padding: 1px 6px; border-radius: 5px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+
+  /* GROUND TANK */
+  .ground-card { margin-bottom: 18px; }
+
+  /* MODALS */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.5); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+  .modal { background: white; border-radius: 20px; padding: 26px 28px; max-width: 480px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.15); max-height: 88vh; overflow-y: auto; }
+  .modal-title { font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+  .modal-sub { font-size: 11.5px; color: #64748b; margin-bottom: 18px; }
+  .modal-btn { padding: 10px 0; border-radius: 11px; border: none; cursor: pointer; font-size: 12.5px; font-weight: 700; font-family: 'DM Sans', sans-serif; transition: all 0.2s; flex: 1; }
+  .modal-btn-cancel { padding: 10px 20px; border-radius: 11px; border: 1px solid rgba(148,163,184,0.2); background: white; cursor: pointer; font-size: 12px; font-weight: 600; color: #64748b; font-family: 'DM Sans', sans-serif; }
+  .thresh-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 11px; background: #f8fafc; border: 1px solid rgba(148,163,184,0.1); margin-bottom: 6px; }
+  .thresh-input { width: 52px; padding: 5px 4px; border-radius: 7px; text-align: center; font-size: 13px; font-weight: 700; font-family: 'JetBrains Mono', monospace; outline: none; }
+  input[type="date"] { width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid rgba(148,163,184,0.2); font-size: 13px; font-family: 'JetBrains Mono', monospace; outline: none; color: #1e293b; }
+
+  /* FOOTER */
+  .footer { margin-top: 22px; text-align: center; padding: 12px 0; border-top: 1px solid rgba(148,163,184,0.1); font-size: 10px; color: #94a3b8; }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(1.3); } }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes fadein { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+<script type="text/babel">
+
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ─── CONSTANTS ────────────────────────────────────────────────
+const WINGS = ['A-Wing','B-Wing','C-Wing','D-Wing','E-Wing','F-Wing','G-Wing'];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+const DOM = { main:'#0891b2', text:'#0e7490', light:'rgba(8,145,178,0.07)', border:'rgba(8,145,178,0.2)', glow:'8,145,178', tag:'#ecfeff', tagText:'#0e7490' };
+const STP = { main:'#ea580c', text:'#c2410c', light:'rgba(234,88,12,0.07)', border:'rgba(234,88,12,0.2)', glow:'234,88,12', tag:'#fff7ed', tagText:'#c2410c' };
+
+function accent(sys) { return sys === 'DOM' ? DOM : STP; }
+
+// ─── HELPERS ──────────────────────────────────────────────────
+function daysAgo(d) {
+  if (!d) return null;
+  return Math.floor((Date.now() - new Date(d)) / 86400000);
+}
+
+function cleanStatus(days) {
+  if (days === null) return { bg:'rgba(148,163,184,0.06)', border:'rgba(148,163,184,0.12)', col:'#94a3b8', lbl:'Not recorded' };
+  if (days <= 90)   return { bg:'rgba(16,185,129,0.06)',  border:'rgba(16,185,129,0.15)',  col:'#059669',  lbl:'Clean ✓' };
+  if (days <= 150)  return { bg:'rgba(245,158,11,0.06)',  border:'rgba(245,158,11,0.15)',  col:'#d97706',  lbl:'Due soon' };
+  return               { bg:'rgba(239,68,68,0.06)',   border:'rgba(239,68,68,0.15)',   col:'#dc2626',  lbl:'Overdue!' };
+}
+
+function levelColors(lv) {
+  if (lv <= 25) return { fill:'#ef4444', text:'#dc2626', rgb:'239,68,68' };
+  if (lv <= 50) return { fill:'#f59e0b', text:'#d97706', rgb:'245,158,11' };
+  if (lv >= 85) return { fill:'#10b981', text:'#059669', rgb:'16,185,129' };
+  return              { fill:'#0891b2', text:'#0e7490', rgb:'8,145,178' };
+}
+
+function fmtRuntime(s) {
+  var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+  if (h > 0) return h + 'h ' + String(m).padStart(2,'0') + 'm';
+  if (m > 0) return m + 'm ' + String(sec).padStart(2,'0') + 's';
+  return sec + 's';
+}
+
+function fmtHrs(h) { return h >= 1 ? h.toFixed(1) + 'h' : Math.round(h*60) + 'm'; }
+
+// ─── INITIAL DATA ─────────────────────────────────────────────
+function makeInitTanks(sys) {
+  var domLevels  = [22, 18, 65, 80, 45, 72, 30];
+  var stpLevels  = [55, 38, 72, 15, 90, 28, 61];
+  var domCleaned = ['2025-12-15','2025-11-20','2026-01-10','2025-10-05','2025-09-18','2026-02-01','2025-08-22'];
+  var stpCleaned = ['2026-01-05','2025-12-01','2026-02-10','2025-11-15',null,'2026-01-20','2025-10-30'];
+  return WINGS.map(function(name, i) {
+    return {
+      id: i + 1, name: name, sys: sys,
+      level: sys === 'DOM' ? domLevels[i] : stpLevels[i],
+      valveOpen: false, filling: false,
+      threshold: { low: 25, high: 90 },
+      lastCleaned: sys === 'DOM' ? domCleaned[i] : stpCleaned[i]
+    };
+  });
+}
+
+function makeMonthly(offsets) {
+  var now = new Date(), m = now.getMonth();
+  return offsets.map(function(hrs, i) {
+    var mi = (m - (5 - i) + 12) % 12;
+    return { month: MONTHS[mi], hours: hrs, isCurrent: i === 5 };
+  });
+}
+
+var DOM_MONTHLY = makeMonthly([4.2, 5.8, 3.6, 6.1, 4.5, 0]);
+var STP_MONTHLY = makeMonthly([2.1, 3.4, 1.8, 4.0, 2.7, 0]);
+
+var logIdRef = { current: 10 };
+function makeLog(action, tank, sys) {
+  return { id: logIdRef.current++, action: action, tank: tank, sys: sys, ts: Date.now() };
+}
+
+var INIT_LOGS = [
+  makeLog('System initialized in AUTO mode', 'System', 'SYS'),
+  makeLog('Valve OPENED (below 25% threshold)', 'B-Wing — 18%', 'DOM'),
+  makeLog('Valve OPENED (below 25% threshold)', 'A-Wing — 22%', 'DOM'),
+  makeLog('Motor STARTED — 2 valves open', 'Submersible Pump', 'DOM'),
+  makeLog('Valve OPENED (below 25% threshold)', 'D-Wing — 15%', 'STP'),
+];
+
+// ─── SVG: LOGO ─────────────────────────────────────────────────
+function Logo(props) {
+  var sz = props.size || 36;
+  return React.createElement('svg', { width: sz, height: sz, viewBox: '0 0 100 100' },
+    React.createElement('defs', null,
+      React.createElement('linearGradient', { id: 'lgLogo', x1: '0.3', y1: '0', x2: '0.7', y2: '1' },
+        React.createElement('stop', { offset: '0%', stopColor: '#5CD4F0' }),
+        React.createElement('stop', { offset: '50%', stopColor: '#29B6D6' }),
+        React.createElement('stop', { offset: '100%', stopColor: '#1A8FAF' })
+      )
+    ),
+    React.createElement('path', { d: 'M50 5C50 5,15 45,15 62C15 81,31 95,50 95C69 95,85 81,85 62C85 45,50 5,50 5Z', fill: 'url(#lgLogo)', stroke: 'white', strokeWidth: '2' }),
+    React.createElement('text', { x: '38', y: '72', fontFamily: 'Arial', fontWeight: 'bold', fontSize: '36', fill: 'white' }, 'S')
+  );
+}
+
+// ─── SVG: TANK ─────────────────────────────────────────────────
+function TankSVG(props) {
+  var tank = props.tank, lv = Math.round(props.lv), col = props.col;
+  var uid = props.sys + tank.id;
+  var waterTop = 20 + 88 * (1 - lv / 100);
+  var waterH   = 88 * lv / 100;
+  var hiY = 20 + 88 * (1 - tank.threshold.high / 100);
+  var loY = 20 + 88 * (1 - tank.threshold.low / 100);
+
+  return React.createElement('svg', { width: 100, height: 118, viewBox: '0 0 105 125' },
+    React.createElement('defs', null,
+      React.createElement('linearGradient', { id: 'tank_body_' + uid, x1: '0', y1: '0', x2: '1', y2: '0.3' },
+        React.createElement('stop', { offset: '0%', stopColor: '#c9cdd4' }),
+        React.createElement('stop', { offset: '50%', stopColor: '#dfe2e6' }),
+        React.createElement('stop', { offset: '100%', stopColor: '#c9cdd4' })
+      ),
+      React.createElement('clipPath', { id: 'clip_' + uid },
+        React.createElement('rect', { x: 11, y: 20, width: 83, height: 88, rx: 2 })
+      ),
+      React.createElement('linearGradient', { id: 'water_' + uid, x1: '0', y1: '0', x2: '0', y2: '1' },
+        React.createElement('stop', { offset: '0%', stopColor: col.fill, stopOpacity: '0.8' }),
+        React.createElement('stop', { offset: '100%', stopColor: col.fill })
+      )
+    ),
+    // shadow
+    React.createElement('rect', { x: 13, y: 22, width: 83, height: 88, rx: 3, fill: 'rgba(0,0,0,0.04)' }),
+    // body
+    React.createElement('rect', { x: 8, y: 14, width: 89, height: 98, rx: 3, fill: 'url(#tank_body_' + uid + ')', stroke: '#9ca3af', strokeWidth: 1.8 }),
+    // grid lines
+    React.createElement('line', { x1: 10, y1: 32, x2: 95, y2: 32, stroke: '#b8bcc4', strokeWidth: 0.4, opacity: 0.5 }),
+    React.createElement('line', { x1: 10, y1: 50, x2: 95, y2: 50, stroke: '#b8bcc4', strokeWidth: 0.4, opacity: 0.5 }),
+    React.createElement('line', { x1: 10, y1: 68, x2: 95, y2: 68, stroke: '#b8bcc4', strokeWidth: 0.4, opacity: 0.5 }),
+    React.createElement('line', { x1: 10, y1: 86, x2: 95, y2: 86, stroke: '#b8bcc4', strokeWidth: 0.4, opacity: 0.5 }),
+    // water
+    React.createElement('g', { clipPath: 'url(#clip_' + uid + ')' },
+      React.createElement('rect', { x: 11, y: waterTop, width: 83, height: waterH, fill: 'url(#water_' + uid + ')' })
+    ),
+    // cap
+    React.createElement('rect', { x: 3, y: 9, width: 99, height: 8, rx: 2, fill: '#9ca3af' }),
+    React.createElement('rect', { x: 3, y: 9, width: 99, height: 4, rx: 2, fill: '#adb2ba' }),
+    // threshold markers
+    React.createElement('line', { x1: 97, y1: hiY, x2: 104, y2: hiY, stroke: '#10b981', strokeWidth: 2.5, strokeLinecap: 'round' }),
+    React.createElement('line', { x1: 97, y1: loY, x2: 104, y2: loY, stroke: '#ef4444', strokeWidth: 2.5, strokeLinecap: 'round' }),
+    // level text
+    React.createElement('text', {
+      x: 52, y: lv > 45 ? 78 : 45,
+      textAnchor: 'middle', fontFamily: "'JetBrains Mono',monospace",
+      fontWeight: '700', fontSize: '21',
+      fill: lv > 45 ? 'white' : col.text
+    }, lv + '%')
+  );
+}
+
+// ─── TANK CARD ─────────────────────────────────────────────────
+function TankCard(props) {
+  var tank = props.tank, sys = props.sys, isManual = props.isManual;
+  var pumpOn = props.pumpOn, totalOpen = props.totalOpen;
+  var lv  = Math.round(tank.level);
+  var col = levelColors(lv);
+  var ac  = accent(sys);
+  var days = daysAgo(tank.lastCleaned);
+  var cs   = cleanStatus(days);
+  var isLastValve = tank.valveOpen && pumpOn && totalOpen <= 2;
+
+  function handleValveClick() {
+    if (!isManual) return;
+    if (isLastValve) { props.onDeadhead(tank.id); return; }
+    props.onToggle(tank.id);
+  }
+
+  var cardStyle = {
+    border: tank.valveOpen
+      ? '1.5px solid rgba(' + ac.glow + ',0.35)'
+      : '1.5px solid rgba(148,163,184,0.18)',
+    boxShadow: tank.valveOpen
+      ? '0 0 20px rgba(' + ac.glow + ',0.1), 0 4px 16px rgba(0,0,0,0.04)'
+      : '0 2px 10px rgba(0,0,0,0.03)'
+  };
+
+  return React.createElement('div', { className: 'tank-card', style: cardStyle },
+    tank.filling && React.createElement('div', {
+      className: 'filling-badge',
+      style: { background: col.fill }
+    }, 'FILLING'),
+
+    // header row
+    React.createElement('div', { style: { display:'flex', alignItems:'center', width:'100%', justifyContent:'space-between' } },
+      React.createElement('span', { className: 'tank-wing' }, tank.name),
+      React.createElement('span', { className: 'tank-id' }, 'T' + tank.id)
+    ),
+
+    React.createElement(TankSVG, { tank: tank, lv: lv, col: col, sys: sys }),
+
+    // valve badge
+    React.createElement('div', {
+      className: 'valve-badge',
+      style: {
+        background: tank.valveOpen ? 'rgba(' + ac.glow + ',0.06)' : 'rgba(148,163,184,0.05)',
+        border: '1px solid ' + (tank.valveOpen ? 'rgba(' + ac.glow + ',0.15)' : 'rgba(148,163,184,0.1)')
+      }
+    },
+      React.createElement('div', {
+        className: 'pill-dot',
+        style: {
+          background: tank.valveOpen ? ac.main : '#cbd5e1',
+          boxShadow: tank.valveOpen ? '0 0 6px rgba(' + ac.glow + ',0.6)' : 'none'
+        }
+      }),
+      React.createElement('span', {
+        style: { fontSize: 10, fontWeight: 600, color: tank.valveOpen ? ac.text : '#94a3b8' }
+      }, 'Valve ' + (tank.valveOpen ? 'OPEN' : 'CLOSED'))
+    ),
+
+    // cleaning badge
+    React.createElement('div', {
+      className: 'clean-badge',
+      onClick: function() { props.onCleanClick(tank.id); },
+      style: { background: cs.bg, border: '1px solid ' + cs.border, color: cs.col }
+    }, days !== null ? (days + 'd — ' + cs.lbl) : 'Set clean date'),
+
+    // action button (manual only)
+    isManual && React.createElement('button', {
+      className: 'tank-action-btn',
+      onClick: handleValveClick,
+      style: {
+        background: isLastValve ? 'rgba(245,158,11,0.08)' : tank.valveOpen ? '#fef2f2' : '#ecfdf5',
+        color: isLastValve ? '#d97706' : tank.valveOpen ? '#dc2626' : '#059669',
+        border: '1px solid ' + (isLastValve ? 'rgba(245,158,11,0.2)' : 'transparent')
+      }
+    }, isLastValve ? '⚠ Close (Motor Off)' : tank.valveOpen ? '⏹ Close' : '▶ Open')
+  );
+}
+
+// ─── PUMP CARD ─────────────────────────────────────────────────
+function PumpCard(props) {
+  var sys = props.sys, pumpOn = props.pumpOn, ac = accent(sys);
+  var openCount = props.openCount, isManual = props.isManual;
+  var runtime = props.runtime, starts = props.starts;
+  var monthly = props.monthly;
+  var canStart = openCount >= 2;
+  var rPct = Math.min(100, (runtime / 86400) * 100);
+  var maxH = Math.max.apply(null, monthly.map(function(d) { return d.isCurrent ? runtime/3600 : d.hours; }).concat([1]));
+
+  return React.createElement('div', { className: 'card' },
+    // title row
+    React.createElement('div', { style: { display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom: 12 } },
+      React.createElement('span', { className: 'card-title', style: { marginBottom: 0 } }, props.label),
+      React.createElement('span', { className: 'pump-badge', style: { background: ac.light, color: ac.text } }, props.hp)
+    ),
+
+    // pump status row
+    React.createElement('div', { style: { display:'flex', alignItems:'center', gap: 12, marginBottom: 10 } },
+      React.createElement('div', {
+        className: 'pump-icon-wrap',
+        style: {
+          background: pumpOn ? ac.light : 'rgba(148,163,184,0.04)',
+          border: '1px solid ' + (pumpOn ? 'rgba(' + ac.glow + ',0.15)' : 'rgba(148,163,184,0.1)')
+        }
+      },
+        React.createElement('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none' },
+          React.createElement('path', { d: 'M12 2L4 7v10l8 5 8-5V7l-8-5zm0 2.18l6 3.75v7.14l-6 3.75-6-3.75V7.93l6-3.75z', fill: pumpOn ? ac.main : '#94a3b8' }),
+          React.createElement('circle', {
+            cx: 12, cy: 12, r: 3,
+            fill: pumpOn ? ac.main : '#94a3b8',
+            style: pumpOn ? { animation: 'spin 2s linear infinite', transformOrigin: '12px 12px' } : {}
+          })
+        )
+      ),
+      React.createElement('div', null,
+        React.createElement('div', { style: { fontSize: 15, fontWeight: 800, color: '#1e293b', fontFamily: "'JetBrains Mono',monospace" } }, props.hp),
+        React.createElement('div', { style: { fontSize: 10, fontWeight: 600, color: pumpOn ? ac.text : '#94a3b8' } }, pumpOn ? '● Running' : '○ Idle')
+      ),
+      isManual && React.createElement('button', {
+        className: 'pump-ctrl-btn',
+        onClick: props.onToggle,
+        style: {
+          marginLeft: 'auto',
+          background: pumpOn ? '#fef2f2' : canStart ? 'rgba(' + ac.glow + ',0.07)' : 'rgba(148,163,184,0.05)',
+          color: pumpOn ? '#dc2626' : canStart ? ac.text : '#94a3b8',
+          border: '1px solid ' + (pumpOn ? 'rgba(239,68,68,0.18)' : canStart ? 'rgba(' + ac.glow + ',0.2)' : 'rgba(148,163,184,0.12)'),
+          opacity: (!pumpOn && !canStart) ? 0.55 : 1,
+          cursor: (!pumpOn && !canStart) ? 'not-allowed' : 'pointer'
+        }
+      }, pumpOn ? '⏹ Stop' : canStart ? '▶ Start' : '▶ (≥2 valves)')
+    ),
+
+    // runtime today
+    React.createElement('div', {
+      className: 'runtime-block',
+      style: {
+        background: pumpOn ? ac.light : 'rgba(148,163,184,0.02)',
+        border: '1px solid ' + (pumpOn ? 'rgba(' + ac.glow + ',0.1)' : 'rgba(148,163,184,0.06)')
+      }
+    },
+      React.createElement('div', { style: { display:'flex', justifyContent:'space-between', marginBottom: 3 } },
+        React.createElement('span', { style: { fontSize: 8, fontWeight: 700, color: '#94a3b8', letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Today'),
+        React.createElement('span', { style: { fontSize: 8, color: '#94a3b8' } }, new Date().toLocaleDateString('en-IN', { day:'numeric', month:'short' }))
+      ),
+      React.createElement('div', { style: { display:'flex', alignItems:'baseline', gap: 5 } },
+        React.createElement('span', { className: 'runtime-big', style: { color: pumpOn ? ac.text : '#1e293b' } }, fmtRuntime(runtime)),
+        pumpOn && React.createElement('span', { style: { fontSize: 8.5, color: ac.main, fontWeight: 600 } }, 'running')
+      ),
+      React.createElement('div', { className: 'runtime-bar-wrap' },
+        React.createElement('div', { className: 'runtime-bar-fill', style: { width: rPct + '%', background: pumpOn ? ac.main : '#94a3b8' } })
+      ),
+      React.createElement('div', { style: { display:'flex', justifyContent:'space-between', marginTop: 3 } },
+        React.createElement('span', { style: { fontSize: 8, color: '#94a3b8' } },
+          'Starts: ', React.createElement('strong', { style: { color: '#64748b' } }, starts)
+        )
+      )
+    ),
+
+    // monthly chart
+    React.createElement('div', { className: 'monthly-block' },
+      React.createElement('div', { style: { display:'flex', justifyContent:'space-between', marginBottom: 4 } },
+        React.createElement('span', { style: { fontSize: 8, fontWeight: 700, color: '#94a3b8', letterSpacing: '0.08em', textTransform: 'uppercase' } }, 'Monthly'),
+        React.createElement('span', { style: { fontSize: 8, color: '#94a3b8' } }, '6 months')
+      ),
+      React.createElement('div', { className: 'bar-chart' },
+        monthly.map(function(d, i) {
+          var h = d.isCurrent ? runtime / 3600 : d.hours;
+          var pct = Math.max(4, (h / maxH) * 100);
+          return React.createElement('div', { className: 'bar-col', key: i },
+            React.createElement('span', { className: 'bar-val', style: { color: d.isCurrent ? ac.main : '#94a3b8' } }, fmtHrs(h)),
+            React.createElement('div', { className: 'bar-rect', style: {
+              height: pct + '%',
+              background: d.isCurrent ? ac.main : 'rgba(148,163,184,0.18)'
+            }}),
+            React.createElement('span', { className: 'bar-lbl', style: { color: d.isCurrent ? ac.main : '#94a3b8', fontWeight: d.isCurrent ? 700 : 500 } }, d.month)
+          );
+        })
+      )
+    )
+  );
+}
+
+// ─── LOG ROW ───────────────────────────────────────────────────
+function LogRow(props) {
+  var log = props.log;
+  var isWarn  = log.action.indexOf('PROTECTION') !== -1 || log.action.indexOf('⚠') !== -1 || log.action.indexOf('⛔') !== -1;
+  var isOpen  = log.action.indexOf('OPEN') !== -1 || log.action.indexOf('STARTED') !== -1 || log.action.indexOf('START') !== -1;
+  var isClose = log.action.indexOf('CLOSE') !== -1 || log.action.indexOf('STOPPED') !== -1 || log.action.indexOf('STOP') !== -1;
+  var dotCol  = isWarn ? '#f59e0b' : isOpen ? '#10b981' : isClose ? '#ef4444' : '#8b5cf6';
+  var sysCol  = log.sys === 'DOM' ? '#0891b2' : log.sys === 'STP' ? '#ea580c' : '#8b5cf6';
+  var sysBg   = log.sys === 'DOM' ? 'rgba(8,145,178,0.08)' : log.sys === 'STP' ? 'rgba(234,88,12,0.08)' : 'rgba(139,92,246,0.08)';
+  var t = new Date(log.ts);
+
+  return React.createElement('div', {
+    className: 'log-row',
+    style: {
+      background: isWarn ? 'rgba(245,158,11,0.04)' : 'rgba(255,255,255,0.5)',
+      border: '1px solid ' + (isWarn ? 'rgba(245,158,11,0.12)' : 'rgba(148,163,184,0.08)')
+    }
+  },
+    React.createElement('div', { className: 'log-dot', style: { background: dotCol } }),
+    React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+      React.createElement('div', { className: 'log-action' }, log.action),
+      React.createElement('div', { className: 'log-tank' }, log.tank)
+    ),
+    React.createElement('div', { style: { textAlign:'right', flexShrink: 0, display:'flex', flexDirection:'column', alignItems:'flex-end', gap: 2 } },
+      React.createElement('div', { className: 'log-time' }, t.toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit', second:'2-digit' })),
+      log.sys !== 'SYS' && React.createElement('span', { className: 'log-sys-tag', style: { background: sysBg, color: sysCol } }, log.sys)
+    )
+  );
+}
+
+// ─── GROUND TANK ───────────────────────────────────────────────
+function GroundCard(props) {
+  var lv = Math.round(props.level);
+  var col = levelColors(lv);
+  var waterTop = 12 + 62 * (1 - lv / 100);
+  var waterH   = 62 * lv / 100;
+
+  return React.createElement('div', { className: 'card ground-card' },
+    React.createElement('div', { style: { display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom: 12 } },
+      React.createElement('span', { className: 'card-title', style: { marginBottom: 0 } }, 'Ground Tank'),
+      React.createElement('span', { style: { fontSize: 8, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: 'rgba(245,158,11,0.08)', color: '#d97706', fontFamily: "'JetBrains Mono',monospace" } }, 'MONITORING ONLY')
+    ),
+    React.createElement('div', { style: { display:'flex', alignItems:'center', gap: 20 } },
+      React.createElement('svg', { width: 160, height: 80, viewBox: '0 0 160 90' },
+        React.createElement('defs', null,
+          React.createElement('linearGradient', { id: 'gndBody', x1: '0', y1: '0', x2: '1', y2: '0' },
+            React.createElement('stop', { offset: '0%', stopColor: '#b0b5be' }),
+            React.createElement('stop', { offset: '50%', stopColor: '#cbd5e1' }),
+            React.createElement('stop', { offset: '100%', stopColor: '#b0b5be' })
+          ),
+          React.createElement('clipPath', { id: 'gndClip' },
+            React.createElement('rect', { x: 8, y: 12, width: 144, height: 62, rx: 4 })
+          ),
+          React.createElement('linearGradient', { id: 'gndWater', x1: '0', y1: '0', x2: '0', y2: '1' },
+            React.createElement('stop', { offset: '0%', stopColor: '#0891b2', stopOpacity: '0.65' }),
+            React.createElement('stop', { offset: '100%', stopColor: '#0e7490', stopOpacity: '0.9' })
+          )
+        ),
+        React.createElement('rect', { x: 5, y: 8, width: 150, height: 70, rx: 5, fill: 'url(#gndBody)', stroke: '#94a3b8', strokeWidth: 1.5 }),
+        React.createElement('g', { clipPath: 'url(#gndClip)' },
+          React.createElement('rect', { x: 8, y: waterTop, width: 144, height: waterH, fill: 'url(#gndWater)' })
+        ),
+        React.createElement('line', { x1: 0, y1: 5, x2: 160, y2: 5, stroke: '#78716c', strokeWidth: 2, strokeDasharray: '6,3' }),
+        React.createElement('text', { x: 80, y: lv > 40 ? 52 : 32, textAnchor: 'middle', fontFamily: "'JetBrains Mono',monospace", fontWeight: '700', fontSize: '19', fill: lv > 40 ? 'white' : '#0e7490' }, lv + '%')
+      ),
+      React.createElement('div', { style: { flex: 1 } },
+        React.createElement('div', { style: { fontSize: 11, color: '#64748b', lineHeight: 1.6 } },
+          'Ground tank level monitored via probe sensors. Valve & pump control is a separate scope — not included in current installation.'
+        ),
+        React.createElement('div', { style: { marginTop: 8, fontSize: 10, fontWeight: 600, color: lv < 25 ? '#dc2626' : lv < 40 ? '#d97706' : '#059669' } },
+          lv < 25 ? '⚠ LOW — Risk of pump dry run' : lv < 40 ? '⚡ Getting low — monitor closely' : '✓ Level OK'
+        )
+      )
+    )
+  );
+}
+
+// ─── MODAL: DEADHEAD ───────────────────────────────────────────
+function DeadheadModal(props) {
+  var ac = accent(props.sys);
+  return React.createElement('div', { className: 'modal-overlay' },
+    React.createElement('div', { className: 'modal' },
+      React.createElement('div', { className: 'modal-title' }, '⚠️ Deadhead Protection'),
+      React.createElement('div', { className: 'modal-sub' }, 'Motor must stop before closing this valve'),
+      React.createElement('div', { style: { background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 12, padding: '13px 15px', marginBottom: 18, fontSize: 12, color: '#92400e', lineHeight: 1.7 } },
+        'Closing ', React.createElement('strong', null, props.tankName),
+        ' while only 2 valves are open (minimum for motor operation).',
+        React.createElement('br'), React.createElement('br'),
+        React.createElement('strong', null, 'Motor will stop first'), ' to prevent deadhead pressure, then valve closes.'
+      ),
+      React.createElement('div', { style: { display:'flex', gap: 10 } },
+        React.createElement('button', { className: 'modal-btn', onClick: props.onConfirm, style: { background: 'linear-gradient(135deg,#f59e0b,#d97706)', color: 'white' } }, '⏹ Stop Motor & Close Valve'),
+        React.createElement('button', { className: 'modal-btn-cancel', onClick: props.onCancel }, 'Cancel')
+      )
+    )
+  );
+}
+
+// ─── MODAL: CLEANING ───────────────────────────────────────────
+function CleaningModal(props) {
+  var allTanks = props.domTanks.concat(props.stpTanks);
+  var tank = allTanks.find(function(t) { return t.id === props.tankId && t.sys === props.tankSys; });
+  var initDate = tank && tank.lastCleaned ? tank.lastCleaned : new Date().toISOString().split('T')[0];
+  var stateHolder = useState(initDate);
+  var date = stateHolder[0], setDate = stateHolder[1];
+  var days = daysAgo(date);
+  var cs = cleanStatus(days);
+
+  return React.createElement('div', { className: 'modal-overlay' },
+    React.createElement('div', { className: 'modal', style: { maxWidth: 420 } },
+      React.createElement('div', { className: 'modal-title' }, '🧹 Tank Cleaning Record'),
+      React.createElement('div', { className: 'modal-sub' }, (tank ? tank.name : '') + ' (' + props.tankSys + ')'),
+      React.createElement('div', { style: { marginBottom: 12 } },
+        React.createElement('div', { style: { fontSize: 10.5, fontWeight: 600, color: '#64748b', marginBottom: 5 } }, 'Last Cleaned Date'),
+        React.createElement('input', { type: 'date', value: date, onChange: function(e) { setDate(e.target.value); } })
+      ),
+      days !== null && React.createElement('div', { style: { padding: '11px 13px', borderRadius: 11, background: cs.bg, border: '1px solid ' + cs.border, marginBottom: 14 } },
+        React.createElement('div', { style: { display:'flex', alignItems:'center', justifyContent:'space-between' } },
+          React.createElement('span', { style: { fontSize: 12.5, fontWeight: 700, color: cs.col } }, days + ' days ago'),
+          React.createElement('span', { style: { fontSize: 10.5, fontWeight: 600, color: cs.col } }, cs.lbl)
+        ),
+        React.createElement('div', { style: { fontSize: 10, color: '#64748b', marginTop: 3 } },
+          days <= 90 ? 'Within recommended cleaning cycle (≤90 days).' : days <= 150 ? 'Due soon — recommended every 90 days.' : 'Overdue! Please schedule immediately.'
+        )
+      ),
+      React.createElement('div', { style: { display:'flex', gap: 9 } },
+        React.createElement('button', { className: 'modal-btn', onClick: function() { props.onSave(props.tankId, props.tankSys, date); }, style: { background: 'linear-gradient(135deg,#0891b2,#06b6d4)', color: 'white' } }, 'Save Date'),
+        React.createElement('button', { style: { padding: '10px 14px', borderRadius: 11, border: '1px solid rgba(239,68,68,0.18)', background: '#fef2f2', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: '#dc2626', fontFamily: "'DM Sans',sans-serif" }, onClick: function() { props.onSave(props.tankId, props.tankSys, null); } }, 'Clear'),
+        React.createElement('button', { className: 'modal-btn-cancel', onClick: props.onClose }, 'Cancel')
+      )
+    )
+  );
+}
+
+// ─── MODAL: THRESHOLD ──────────────────────────────────────────
+function ThresholdModal(props) {
+  var ac = accent(props.sys);
+  var initState = props.tanks.map(function(t) { return { id: t.id, name: t.name, low: t.threshold.low, high: t.threshold.high }; });
+  var sh = useState(initState);
+  var rows = sh[0], setRows = sh[1];
+
+  function upd(id, field, val) {
+    setRows(function(prev) {
+      return prev.map(function(r) {
+        if (r.id !== id) return r;
+        var n = Math.max(5, Math.min(95, Number(val)));
+        return Object.assign({}, r, { [field]: n });
+      });
+    });
+  }
+
+  return React.createElement('div', { className: 'modal-overlay' },
+    React.createElement('div', { className: 'modal', style: { maxWidth: 540 } },
+      React.createElement('div', { className: 'modal-title' }, 'Threshold Settings — ' + (props.sys === 'DOM' ? 'Domestic' : 'STP')),
+      React.createElement('div', { className: 'modal-sub' }, 'MIN = valve opens  |  MAX = valve closes'),
+      rows.map(function(r) {
+        var ok = r.low < r.high - 4;
+        return React.createElement('div', { key: r.id, className: 'thresh-row', style: { background: ok ? '#f8fafc' : '#fef2f2', border: '1px solid ' + (ok ? 'rgba(148,163,184,0.1)' : 'rgba(239,68,68,0.2)') } },
+          React.createElement('div', { style: { minWidth: 70 } },
+            React.createElement('div', { style: { fontSize: 12, fontWeight: 700 } }, r.name),
+            React.createElement('div', { style: { fontSize: 8.5, color: '#94a3b8', fontFamily: "'JetBrains Mono',monospace" } }, 'T' + r.id)
+          ),
+          React.createElement('div', { style: { display:'flex', alignItems:'center', gap: 8, flex: 1 } },
+            React.createElement('div', { style: { textAlign:'center' } },
+              React.createElement('div', { style: { fontSize: 7.5, color: '#ef4444', fontWeight: 700, marginBottom: 2 } }, 'MIN %'),
+              React.createElement('input', { type: 'number', className: 'thresh-input', value: r.low, min: 5, max: 80, onChange: function(e) { upd(r.id, 'low', e.target.value); }, style: { border: '1px solid rgba(239,68,68,0.25)', color: '#dc2626' } })
+            ),
+            React.createElement('span', { style: { fontSize: 15, color: '#cbd5e1' } }, '→'),
+            React.createElement('div', { style: { textAlign:'center' } },
+              React.createElement('div', { style: { fontSize: 7.5, color: '#10b981', fontWeight: 700, marginBottom: 2 } }, 'MAX %'),
+              React.createElement('input', { type: 'number', className: 'thresh-input', value: r.high, min: 30, max: 95, onChange: function(e) { upd(r.id, 'high', e.target.value); }, style: { border: '1px solid rgba(16,185,129,0.25)', color: '#059669' } })
+            ),
+            !ok && React.createElement('span', { style: { fontSize: 8.5, color: '#ef4444', fontWeight: 600 } }, 'Gap ≥5%')
+          )
+        );
+      }),
+      React.createElement('div', { style: { marginTop: 12, padding: '11px 13px', borderRadius: 11, background: '#fffbeb', border: '1px solid #fcd34d', fontSize: 11, color: '#92400e', lineHeight: 1.6 } },
+        '🛡 Motor needs ≥2 valves open. Deadhead protection active on last 2.'
+      ),
+      React.createElement('div', { style: { display:'flex', gap: 9, marginTop: 16 } },
+        React.createElement('button', { className: 'modal-btn', onClick: function() { if (rows.every(function(r) { return r.low < r.high - 4; })) props.onSave(props.sys, rows); }, style: { background: 'linear-gradient(135deg,' + ac.main + ',' + (props.sys === 'DOM' ? '#06b6d4' : '#fb923c') + ')', color: 'white' } }, 'Save'),
+        React.createElement('button', { className: 'modal-btn-cancel', onClick: props.onClose }, 'Cancel')
+      )
+    )
+  );
+}
+
+// ─── APP ───────────────────────────────────────────────────────
+function App() {
+  var modeState   = useState('AUTO'); var mode = modeState[0], setMode = modeState[1];
+  var filterState = useState('BOTH'); var filter = filterState[0], setFilter = filterState[1];
+  var domState    = useState(function() { return makeInitTanks('DOM'); }); var domTanks = domState[0], setDomTanks = domState[1];
+  var stpState    = useState(function() { return makeInitTanks('STP'); }); var stpTanks = stpState[0], setStpTanks = stpState[1];
+  var logState    = useState(INIT_LOGS); var logs = logState[0], setLogs = logState[1];
+  var domPState   = useState(false); var domPump = domPState[0], setDomPump = domPState[1];
+  var stpPState   = useState(false); var stpPump = stpPState[0], setStpPump = stpPState[1];
+  var groundState = useState(72); var groundLv = groundState[0], setGroundLv = groundState[1];
+  var timeState   = useState(new Date()); var time = timeState[0], setTime = timeState[1];
+  var deadState   = useState(null); var deadhead = deadState[0], setDeadhead = deadState[1];
+  var threshState = useState(null); var showThresh = threshState[0], setShowThresh = threshState[1];
+  var cleanState  = useState(null); var cleanEdit = cleanState[0], setCleanEdit = cleanState[1];
+  var domRtState  = useState(0); var domRuntime = domRtState[0], setDomRuntime = domRtState[1];
+  var stpRtState  = useState(0); var stpRuntime = stpRtState[0], setStpRuntime = stpRtState[1];
+  var domStState  = useState(0); var domStarts = domStState[0], setDomStarts = domStState[1];
+  var stpStState  = useState(0); var stpStarts = stpStState[0], setStpStarts = stpStState[1];
+
+  var domPumpRef = useRef(false); domPumpRef.current = domPump;
+  var stpPumpRef = useRef(false); stpPumpRef.current = stpPump;
+  var modeRef    = useRef('AUTO'); modeRef.current = mode;
+
+  var addLog = useCallback(function(action, tank, sys) {
+    setLogs(function(prev) {
+      return [makeLog(action, tank, sys)].concat(prev).slice(0, 120);
+    });
+  }, []);
+
+  // Clock + runtime counter
+  useEffect(function() {
+    var i = setInterval(function() {
+      setTime(new Date());
+      if (domPumpRef.current) setDomRuntime(function(p) { return p + 1; });
+      if (stpPumpRef.current) setStpRuntime(function(p) { return p + 1; });
+    }, 1000);
+    return function() { clearInterval(i); };
+  }, []);
+
+  // Level simulation
+  useEffect(function() {
+    var i = setInterval(function() {
+      setDomTanks(function(prev) {
+        return prev.map(function(t) {
+          var filling = t.valveOpen && domPumpRef.current;
+          var delta = filling ? (Math.random() * 0.9 + 0.3) : -(Math.random() * 0.18);
+          var nl = Math.max(0, Math.min(100, Math.round((t.level + delta) * 10) / 10));
+          return Object.assign({}, t, { level: nl, filling: filling });
+        });
+      });
+      setStpTanks(function(prev) {
+        return prev.map(function(t) {
+          var filling = t.valveOpen && stpPumpRef.current;
+          var delta = filling ? (Math.random() * 0.8 + 0.3) : -(Math.random() * 0.15);
+          var nl = Math.max(0, Math.min(100, Math.round((t.level + delta) * 10) / 10));
+          return Object.assign({}, t, { level: nl, filling: filling });
+        });
+      });
+      setGroundLv(function(p) { return Math.max(8, Math.min(95, p + (domPumpRef.current ? -0.1 : 0.25) + (Math.random() - 0.5) * 0.2)); });
+    }, 2000);
+    return function() { clearInterval(i); };
+  }, []);
+
+  // AUTO logic
+  useEffect(function() {
+    var i = setInterval(function() {
+      if (modeRef.current !== 'AUTO') return;
+
+      function runAuto(setTanks, pumpOn, setPump, pumpRef, sys) {
+        setTanks(function(prev) {
+          var u = prev.map(function(t) { return Object.assign({}, t); });
+          // open valves below threshold
+          u.forEach(function(t, idx) {
+            if (!t.valveOpen && t.level <= t.threshold.low) {
+              u[idx] = Object.assign({}, t, { valveOpen: true });
+              addLog('Valve OPENED (below ' + t.threshold.low + '%)', t.name + ' — ' + Math.round(t.level) + '%', sys);
+            }
+          });
+          // close full tanks
+          u.filter(function(t) { return t.valveOpen; }).forEach(function(t) {
+            if (t.level >= t.threshold.high) {
+              var idx = u.findIndex(function(x) { return x.id === t.id; });
+              u[idx] = Object.assign({}, u[idx], { valveOpen: false, filling: false });
+              addLog('Tank FULL — Valve CLOSED', t.name + ' — ' + Math.round(t.level) + '%', sys);
+            }
+          });
+          // deadhead protection
+          var openTanks = u.filter(function(t) { return t.valveOpen; });
+          if (openTanks.length > 0 && openTanks.length <= 2 && pumpRef.current) {
+            var anyBelow = u.some(function(t) { return !t.valveOpen && t.level <= t.threshold.low; });
+            var allNearFull = openTanks.every(function(t) { return t.level >= t.threshold.high - 5; });
+            if (allNearFull && !anyBelow) {
+              setPump(false);
+              addLog('⚠ DEADHEAD PROTECTION — Motor OFF', 'System', sys);
+              return u;
+            }
+          }
+          // pump logic
+          var fo = u.filter(function(t) { return t.valveOpen; }).length;
+          if (fo >= 2 && !pumpRef.current) {
+            setPump(true);
+            addLog('Motor STARTED — ' + fo + ' valves open', 'Pump', sys);
+          } else if (fo < 2 && pumpRef.current) {
+            setPump(false);
+            addLog('Motor STOPPED — ' + fo + ' valve open', 'Pump', sys);
+          }
+          return u;
+        });
+      }
+
+      runAuto(setDomTanks, domPump, setDomPump, domPumpRef, 'DOM');
+      runAuto(setStpTanks, stpPump, setStpPump, stpPumpRef, 'STP');
+    }, 3000);
+    return function() { clearInterval(i); };
+  }, [addLog]);
+
+  // Handlers
+  function valveToggle(id, sys) {
+    var setT = sys === 'DOM' ? setDomTanks : setStpTanks;
+    var pRef = sys === 'DOM' ? domPumpRef : stpPumpRef;
+    setT(function(prev) {
+      return prev.map(function(t) {
+        if (t.id !== id) return t;
+        var nv = !t.valveOpen;
+        addLog('Valve ' + (nv ? 'OPENED' : 'CLOSED'), t.name + ' (T' + id + ')', sys);
+        return Object.assign({}, t, { valveOpen: nv, filling: nv && pRef.current });
+      });
+    });
+  }
+
+  function confirmDeadhead() {
+    if (!deadhead) return;
+    var id = deadhead.id, sys = deadhead.sys;
+    var setPump = sys === 'DOM' ? setDomPump : setStpPump;
+    var setT    = sys === 'DOM' ? setDomTanks : setStpTanks;
+    var tanks   = sys === 'DOM' ? domTanks : stpTanks;
+    setPump(false);
+    addLog('⚠ Motor OFF (deadhead)', 'Pump', sys);
+    var tkName = (tanks.find(function(t) { return t.id === id; }) || {}).name || '';
+    setTimeout(function() {
+      setT(function(p) { return p.map(function(t) { return t.id === id ? Object.assign({}, t, { valveOpen: false, filling: false }) : t; }); });
+      addLog('Valve CLOSED (after motor stop)', tkName, sys);
+    }, 300);
+    setDeadhead(null);
+  }
+
+  function togglePump(sys) {
+    var pumpOn = sys === 'DOM' ? domPump : stpPump;
+    var setPump = sys === 'DOM' ? setDomPump : setStpPump;
+    var tanks   = sys === 'DOM' ? domTanks : stpTanks;
+    var openCnt = tanks.filter(function(t) { return t.valveOpen; }).length;
+    if (!pumpOn && openCnt < 2) { addLog('⛔ Need ≥2 valves open', 'System', sys); return; }
+    var wasOn = pumpOn;
+    setPump(function(p) { return !p; });
+    addLog('Motor ' + (!wasOn ? 'STARTED' : 'STOPPED'), 'Pump', sys);
+    if (!wasOn) {
+      if (sys === 'DOM') setDomStarts(function(p) { return p + 1; });
+      else setStpStarts(function(p) { return p + 1; });
+    }
+  }
+
+  function saveThresh(sys, rows) {
+    var setT = sys === 'DOM' ? setDomTanks : setStpTanks;
+    setT(function(prev) {
+      return prev.map(function(t) {
+        var r = rows.find(function(x) { return x.id === t.id; });
+        return r ? Object.assign({}, t, { threshold: { low: r.low, high: r.high } }) : t;
+      });
+    });
+    addLog('Thresholds updated', 'All Tanks', sys);
+    setShowThresh(null);
+  }
+
+  function saveClean(id, sys, date) {
+    var setT = sys === 'DOM' ? setDomTanks : setStpTanks;
+    setT(function(prev) { return prev.map(function(t) { return t.id === id ? Object.assign({}, t, { lastCleaned: date || null }) : t; }); });
+    if (date) addLog('Cleaning date updated', 'T' + id, sys);
+    setCleanEdit(null);
+  }
+
+  function switchMode(m) {
+    if (m === mode) return;
+    setMode(m);
+    addLog('Mode → ' + m, 'System', 'SYS');
+  }
+
+  // Derived
+  var isManual = mode === 'MANUAL';
+  var domOpen  = domTanks.filter(function(t) { return t.valveOpen; }).length;
+  var stpOpen  = stpTanks.filter(function(t) { return t.valveOpen; }).length;
+  var domOverdue = domTanks.filter(function(t) { var d = daysAgo(t.lastCleaned); return d === null || d > 150; }).length;
+  var stpOverdue = stpTanks.filter(function(t) { var d = daysAgo(t.lastCleaned); return d === null || d > 150; }).length;
+  var showDOM = filter === 'BOTH' || filter === 'DOM';
+  var showSTP = filter === 'BOTH' || filter === 'STP';
+  var deadheadTank = deadhead ? (deadhead.sys === 'DOM' ? domTanks : stpTanks).find(function(t) { return t.id === deadhead.id; }) : null;
+
+  return React.createElement(React.Fragment, null,
+
+    // ── HEADER
+    React.createElement('div', { className: 'hdr' },
+      React.createElement('div', { className: 'hdr-inner' },
+        React.createElement(Logo, { size: 34 }),
+        React.createElement('div', { className: 'logo-txt' },
+          React.createElement('div', { className: 'brand' }, 'SenseFlow'),
+          React.createElement('div', { className: 'sub' }, 'RHINE CHS LTD — 14 TANKS')
+        ),
+        React.createElement('div', { className: 'pills' },
+          React.createElement('div', { className: 'pill', style: { background: domPump ? 'rgba(8,145,178,0.07)' : 'rgba(148,163,184,0.05)', border: '1px solid ' + (domPump ? 'rgba(8,145,178,0.18)' : 'rgba(148,163,184,0.12)'), color: domPump ? '#0e7490' : '#94a3b8' } },
+            React.createElement('div', { className: 'pill-dot', style: { background: domPump ? '#0891b2' : '#94a3b8', animation: domPump ? 'pulse 2s infinite' : 'none' } }),
+            'DOM ' + (domPump ? 'ON' : 'OFF')
+          ),
+          React.createElement('div', { className: 'pill', style: { background: stpPump ? 'rgba(234,88,12,0.07)' : 'rgba(148,163,184,0.05)', border: '1px solid ' + (stpPump ? 'rgba(234,88,12,0.18)' : 'rgba(148,163,184,0.12)'), color: stpPump ? '#c2410c' : '#94a3b8' } },
+            React.createElement('div', { className: 'pill-dot', style: { background: stpPump ? '#ea580c' : '#94a3b8', animation: stpPump ? 'pulse 2s infinite' : 'none' } }),
+            'STP ' + (stpPump ? 'ON' : 'OFF')
+          ),
+          React.createElement('div', { className: 'pill', style: { background: 'rgba(8,145,178,0.06)', border: '1px solid rgba(8,145,178,0.15)', color: '#0891b2' } }, 'DOM ' + domOpen + '/7'),
+          React.createElement('div', { className: 'pill', style: { background: 'rgba(234,88,12,0.06)', border: '1px solid rgba(234,88,12,0.15)', color: '#c2410c' } }, 'STP ' + stpOpen + '/7'),
+          (domOverdue + stpOverdue) > 0 && React.createElement('div', { className: 'pill', style: { background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)', color: '#dc2626' } }, '🧹 ' + (domOverdue + stpOverdue) + ' overdue'),
+          React.createElement('div', { className: 'pill', style: { background: 'rgba(148,163,184,0.05)', border: '1px solid rgba(148,163,184,0.1)', color: '#64748b' } }, time.toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit', second:'2-digit' }))
+        )
+      )
+    ),
+
+    // ── MAIN
+    React.createElement('div', { className: 'main' },
+
+      // Mode bar
+      React.createElement('div', { className: 'modebar' },
+        React.createElement('div', { className: 'modetabs' },
+          React.createElement('button', { className: 'modetab', onClick: function() { switchMode('AUTO'); }, style: { background: mode === 'AUTO' ? 'linear-gradient(135deg,#0891b2,#06b6d4)' : 'transparent', color: mode === 'AUTO' ? 'white' : '#64748b' } }, '⚡ AUTO'),
+          React.createElement('button', { className: 'modetab', onClick: function() { switchMode('MANUAL'); }, style: { background: mode === 'MANUAL' ? 'linear-gradient(135deg,#7c3aed,#8b5cf6)' : 'transparent', color: mode === 'MANUAL' ? 'white' : '#64748b' } }, '🎛 MANUAL')
+        ),
+        React.createElement('div', { className: 'mode-desc' },
+          mode === 'AUTO'
+            ? 'Auto — both systems managed automatically. Valves open at MIN%, close at MAX%. Motor starts with ≥2 open. Deadhead protection active.'
+            : 'Manual — full control over DOM and STP. Pump needs ≥2 valves. Last 2 valves → motor stops automatically before closing.'
+        ),
+        React.createElement('div', { className: 'thresh-btns' },
+          React.createElement('button', { className: 'thresh-btn', onClick: function() { setShowThresh('DOM'); }, style: { background: 'rgba(8,145,178,0.07)', color: '#0e7490', border: '1px solid rgba(8,145,178,0.2)' } }, '⚙ DOM Thresh'),
+          React.createElement('button', { className: 'thresh-btn', onClick: function() { setShowThresh('STP'); }, style: { background: 'rgba(234,88,12,0.07)', color: '#c2410c', border: '1px solid rgba(234,88,12,0.2)' } }, '⚙ STP Thresh')
+        )
+      ),
+
+      // Filter tabs
+      React.createElement('div', { className: 'filters' },
+        [['BOTH','All 14 Tanks'],['DOM','Domestic Only'],['STP','STP Only']].map(function(pair) {
+          var f = pair[0], lbl = pair[1];
+          var active = filter === f;
+          var bg = active ? (f === 'DOM' ? 'linear-gradient(135deg,#0891b2,#06b6d4)' : f === 'STP' ? 'linear-gradient(135deg,#ea580c,#fb923c)' : 'linear-gradient(135deg,#334155,#475569)') : 'rgba(255,255,255,0.6)';
+          return React.createElement('button', { key: f, className: 'ftab', onClick: function() { setFilter(f); }, style: { background: bg, color: active ? 'white' : '#64748b', border: '1px solid ' + (active ? 'transparent' : 'rgba(148,163,184,0.18)'), boxShadow: active ? '0 4px 12px rgba(0,0,0,0.12)' : 'none' } }, lbl);
+        })
+      ),
+
+      // DOM tanks
+      showDOM && React.createElement('div', null,
+        React.createElement('div', { className: 'sec-hdr' },
+          React.createElement('span', { className: 'sec-tag', style: { background: 'rgba(8,145,178,0.08)', color: '#0e7490' } }, '🏠 Domestic Tanks'),
+          React.createElement('div', { className: 'sec-line', style: { background: 'rgba(8,145,178,0.1)' } }),
+          React.createElement('span', { className: 'sec-note' }, '7 overhead tanks • Teal')
+        ),
+        React.createElement('div', { className: 'tank-grid' },
+          domTanks.map(function(t) {
+            return React.createElement(TankCard, {
+              key: t.id, tank: t, sys: 'DOM', isManual: isManual,
+              pumpOn: domPump, totalOpen: domOpen,
+              onToggle: function(id) { valveToggle(id, 'DOM'); },
+              onDeadhead: function(id) { setDeadhead({ id: id, sys: 'DOM' }); },
+              onCleanClick: function(id) { setCleanEdit({ id: id, sys: 'DOM' }); }
+            });
+          })
+        )
+      ),
+
+      // STP tanks
+      showSTP && React.createElement('div', null,
+        React.createElement('div', { className: 'sec-hdr' },
+          React.createElement('span', { className: 'sec-tag', style: { background: 'rgba(234,88,12,0.08)', color: '#c2410c' } }, '♻️ STP Tanks'),
+          React.createElement('div', { className: 'sec-line', style: { background: 'rgba(234,88,12,0.1)' } }),
+          React.createElement('span', { className: 'sec-note' }, '7 STP overhead tanks — treated/recycled water • Orange')
+        ),
+        React.createElement('div', { className: 'tank-grid' },
+          stpTanks.map(function(t) {
+            return React.createElement(TankCard, {
+              key: t.id, tank: t, sys: 'STP', isManual: isManual,
+              pumpOn: stpPump, totalOpen: stpOpen,
+              onToggle: function(id) { valveToggle(id, 'STP'); },
+              onDeadhead: function(id) { setDeadhead({ id: id, sys: 'STP' }); },
+              onCleanClick: function(id) { setCleanEdit({ id: id, sys: 'STP' }); }
+            });
+          })
+        )
+      ),
+
+      // Ground tank
+      React.createElement(GroundCard, { level: groundLv }),
+
+      // Bottom grid
+      React.createElement('div', { className: 'bottom-grid' },
+        React.createElement(PumpCard, { sys: 'DOM', pumpOn: domPump, runtime: domRuntime, starts: domStarts, monthly: DOM_MONTHLY, isManual: isManual, openCount: domOpen, onToggle: function() { togglePump('DOM'); }, label: 'Submersible Pump', hp: '10 HP' }),
+        React.createElement(PumpCard, { sys: 'STP', pumpOn: stpPump, runtime: stpRuntime, starts: stpStarts, monthly: STP_MONTHLY, isManual: isManual, openCount: stpOpen, onToggle: function() { togglePump('STP'); }, label: 'STP Transfer Pump', hp: 'STP' }),
+        React.createElement('div', { className: 'card log-card' },
+          React.createElement('div', { style: { display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom: 10 } },
+            React.createElement('span', { className: 'card-title', style: { marginBottom: 0 } }, 'Activity Log'),
+            React.createElement('div', { style: { display:'flex', gap: 10 } },
+              [['#0891b2','DOM'],['#ea580c','STP'],['#10b981','Open'],['#ef4444','Close'],['#f59e0b','Safety']].map(function(x) {
+                return React.createElement('div', { key: x[1], style: { display:'flex', alignItems:'center', gap: 3, fontSize: 8, color: '#94a3b8' } },
+                  React.createElement('div', { style: { width: 5, height: 5, borderRadius: '50%', background: x[0] } }),
+                  x[1]
+                );
+              })
+            )
+          ),
+          React.createElement('div', { className: 'log-list' },
+            logs.map(function(l) { return React.createElement(LogRow, { key: l.id, log: l }); })
+          )
+        )
+      ),
+
+      React.createElement('div', { className: 'footer' }, 'SenseFlow — MV Solutions  |  senseflow.in  |  rhinechs.netlify.app')
+    ),
+
+    // Modals
+    deadhead && React.createElement(DeadheadModal, { tankName: deadheadTank ? deadheadTank.name : '', sys: deadhead.sys, onConfirm: confirmDeadhead, onCancel: function() { setDeadhead(null); } }),
+    showThresh && React.createElement(ThresholdModal, { tanks: showThresh === 'DOM' ? domTanks : stpTanks, sys: showThresh, onSave: saveThresh, onClose: function() { setShowThresh(null); } }),
+    cleanEdit && React.createElement(CleaningModal, { domTanks: domTanks, stpTanks: stpTanks, tankId: cleanEdit.id, tankSys: cleanEdit.sys, onSave: saveClean, onClose: function() { setCleanEdit(null); } })
+  );
+}
+
+ReactDOM.render(React.createElement(App, null), document.getElementById('root'));
+
+</script>
+</body>
+</html>

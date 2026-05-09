@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SenseFlow — Kalpataru Radiance | Water Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --navy:#0A1628;--navy2:#1B3A6B;--navy3:#243B55;
+  --teal:#0B8A8A;--teal2:#0DBDBD;--teal3:#E0F7F7;
+  --white:#FFFFFF;--offwhite:#F4F7FA;
+  --grey:#8A9BB0;--grey2:#C8D4E0;--grey3:#EEF2F7;
+  --ok:#22C55E;--warn:#F59E0B;--crit:#EF4444;--empty:#94A3B8;
+  --card:#FFFFFF;--border:#E2EBF4;
+  --shadow2:0 8px 32px rgba(10,22,40,0.14);
+  --r:12px;--r2:8px;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'DM Sans',sans-serif;background:var(--offwhite);color:var(--navy);}
+
+/* NAV */
+nav{background:var(--navy);padding:0 20px;height:54px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 16px rgba(0,0,0,.35);}
+.nav-logo{font-size:19px;font-weight:700;color:#fff;}.nav-logo span{color:#0DBDBD;}
+.nav-right{display:flex;align-items:center;gap:10px;}
+.live-pill{display:flex;align-items:center;gap:5px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.25);border-radius:20px;padding:3px 9px;}
+.live-dot{width:7px;height:7px;background:var(--ok);border-radius:50%;animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:.5;transform:scale(1.4);}}
+.live-txt{font-size:10px;color:var(--ok);font-weight:700;}
+.nav-soc{font-size:11px;color:#C8D4E0;display:none;}
+.nav-time{font-family:'DM Mono',monospace;font-size:12px;color:#0DBDBD;}
+@media(min-width:560px){.nav-soc{display:block;}}
+
+/* HERO */
+.hero{background:linear-gradient(135deg,var(--navy) 0%,#243B55 55%,#1a4a6b 100%);padding:18px 20px;position:relative;overflow:hidden;}
+.hero::before{content:'';position:absolute;top:-50px;right:-50px;width:220px;height:220px;border-radius:50%;background:rgba(11,138,138,.07);pointer-events:none;}
+.hi{max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;position:relative;z-index:1;}
+.hi h1{font-size:clamp(14px,2.5vw,21px);font-weight:700;color:#fff;line-height:1.25;}
+.hi p{font-size:11px;color:#8A9BB0;margin-top:3px;}
+.hstats{display:flex;gap:8px;flex-wrap:wrap;}
+.hs{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:var(--r2);padding:9px 14px;text-align:center;min-width:72px;}
+.hs-v{font-size:20px;font-weight:700;font-family:'DM Mono',monospace;line-height:1;}
+.hs-l{font-size:9px;color:#8A9BB0;margin-top:3px;text-transform:uppercase;letter-spacing:.5px;}
+
+/* MAIN */
+.main{max-width:1200px;margin:0 auto;padding:18px 14px 40px;}
+.sec-ttl{font-size:11px;font-weight:600;color:var(--grey);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;display:flex;align-items:center;gap:8px;}
+.sec-ttl::after{content:'';flex:1;height:1px;background:var(--border);}
+
+/* WING TABS */
+.wtabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;}
+.wtab{padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;border:1.5px solid var(--border);background:var(--white);color:var(--grey);cursor:pointer;transition:all .2s;}
+.wtab:hover,.wtab.active{background:var(--navy);color:#fff;border-color:var(--navy);}
+.wtab.active{border-color:var(--teal);box-shadow:0 0 0 2px rgba(11,138,138,.18);}
+
+/* TANK GRID */
+.tgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-bottom:22px;}
+@media(min-width:480px){.tgrid{grid-template-columns:repeat(3,1fr);}}
+@media(min-width:768px){.tgrid{grid-template-columns:repeat(4,1fr);}}
+@media(min-width:1100px){.tgrid{grid-template-columns:repeat(6,1fr);}}
+
+.tc{background:var(--card);border-radius:var(--r);border:1.5px solid var(--border);padding:12px 11px;cursor:pointer;transition:all .22s;position:relative;overflow:hidden;}
+.tc:hover{transform:translateY(-2px);box-shadow:var(--shadow2);border-color:var(--teal);}
+.tc::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;border-radius:var(--r) var(--r) 0 0;transition:background .5s;}
+.tc.ok::before{background:var(--ok);}
+.tc.warn::before{background:var(--warn);}
+.tc.crit::before{background:var(--crit);}
+.tc.empty::before{background:var(--empty);}
+.tc.filling::before{background:linear-gradient(90deg,#1D4ED8,#60A5FA,#1D4ED8);background-size:200% 100%;animation:fillBar 1.2s linear infinite;}
+@keyframes fillBar{0%{background-position:200% 0;}100%{background-position:0% 0;}}
+
+.tch{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:9px;gap:3px;}
+.tcn{font-size:10px;font-weight:700;color:var(--navy);line-height:1.3;flex:1;}
+.tcb{font-size:8px;font-weight:700;padding:2px 5px;border-radius:8px;text-transform:uppercase;white-space:nowrap;}
+.b-ok{background:#DCFCE7;color:#15803D;}
+.b-warn{background:#FEF3C7;color:#B45309;}
+.b-crit{background:#FEE2E2;color:#B91C1C;}
+.b-empty{background:#F1F5F9;color:#64748B;}
+.b-filling{background:#DBEAFE;color:#1D4ED8;animation:blink 1s ease infinite;}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:.55;}}
+
+.tv{display:flex;align-items:flex-end;justify-content:center;gap:5px;margin-bottom:9px;height:66px;}
+.tb{width:36px;height:62px;border:2px solid var(--grey2);border-radius:3px;position:relative;overflow:hidden;background:#F8FAFC;flex-shrink:0;}
+.tf{position:absolute;bottom:0;left:0;right:0;transition:height .9s cubic-bezier(.4,0,.2,1);border-radius:0 0 1px 1px;}
+.f-ok{background:linear-gradient(to top,#16A34A,#4ADE80);}
+.f-warn{background:linear-gradient(to top,#D97706,#FCD34D);}
+.f-crit{background:linear-gradient(to top,#DC2626,#F87171);}
+.f-empty{background:linear-gradient(to top,#94A3B8,#CBD5E1);}
+.f-filling{background:linear-gradient(to top,#1E40AF,#60A5FA);animation:fillWave 1.5s ease infinite;}
+@keyframes fillWave{0%,100%{opacity:1;}50%{opacity:.7;}}
+.tpct{position:absolute;bottom:2px;left:0;right:0;text-align:center;font-size:9px;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.4);font-family:'DM Mono',monospace;}
+.dips{display:flex;flex-direction:column;justify-content:space-between;height:62px;padding:2px 0;}
+.dip{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--grey2);transition:all .4s;}
+.dip.on{border-color:transparent;}
+.dip.on.ok{background:var(--ok);box-shadow:0 0 4px rgba(34,197,94,.5);}
+.dip.on.warn{background:var(--warn);}
+.dip.on.crit{background:var(--crit);}
+.dip.on.filling{background:#60A5FA;animation:dp .8s ease infinite;}
+@keyframes dp{0%,100%{opacity:1;}50%{opacity:.3;}}
+.tcf{display:flex;justify-content:space-between;align-items:center;}
+.tcl{font-size:9px;color:var(--grey);font-family:'DM Mono',monospace;}
+.tcloc{font-size:8px;color:var(--grey);background:var(--grey3);padding:1px 5px;border-radius:3px;}
+
+/* ANALYTICS */
+.aw{background:var(--card);border-radius:var(--r);border:1px solid var(--border);padding:16px;margin-bottom:22px;}
+.ah{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap;gap:8px;}
+.ctrls{display:flex;gap:5px;flex-wrap:wrap;}
+.ctab{padding:5px 10px;border-radius:5px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--offwhite);color:var(--grey);cursor:pointer;transition:all .2s;}
+.ctab.active{background:var(--navy);color:#fff;border-color:var(--navy);}
+.cwrap{position:relative;height:170px;}
+@media(min-width:768px){.cwrap{height:230px;}}
+
+/* FUTURE SECTION */
+.future-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:22px;}
+@media(min-width:600px){.future-grid{grid-template-columns:repeat(4,1fr);}}
+
+.fcard{background:linear-gradient(135deg,#f8faff 0%,#eef4ff 100%);border-radius:var(--r);border:1.5px solid #C7D8F5;padding:16px 14px;position:relative;overflow:hidden;}
+.fcard::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--navy2),var(--teal));border-radius:var(--r) var(--r) 0 0;}
+.fcard-blur{display:none;}
+.fcs-badge{display:inline-flex;align-items:center;gap:4px;background:var(--navy);color:#fff;font-size:9px;font-weight:700;padding:4px 10px;border-radius:10px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;}
+.fcs-badge::before{content:'🔒';font-size:9px;}
+.fcard-inner{position:relative;}
+.ficon{font-size:28px;margin-bottom:8px;}
+.ftitle{font-size:13px;font-weight:700;color:var(--navy);margin-bottom:5px;}
+.fdesc{font-size:11px;color:#5a6a80;line-height:1.6;}
+.fcta{margin-top:12px;font-size:11px;font-weight:700;color:var(--teal);display:flex;align-items:center;gap:4px;cursor:pointer;border:1px solid rgba(11,138,138,.25);background:rgba(11,138,138,.06);padding:5px 10px;border-radius:6px;width:fit-content;transition:all .2s;}
+.fcta:hover{background:var(--teal);color:#fff;}
+
+/* Pump animated icon */
+.pump-icon{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--navy2),var(--teal));display:flex;align-items:center;justify-content:center;margin-bottom:8px;position:relative;}
+.pump-icon::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid rgba(11,138,138,.35);animation:pring 2s ease infinite;}
+@keyframes pring{0%{transform:scale(1);opacity:.8;}100%{transform:scale(1.5);opacity:0;}}
+.pump-icon svg{color:#fff;}
+
+/* Valve animated icon */
+.valve-icon{width:34px;height:20px;position:relative;margin-bottom:8px;}
+.vpipe{height:10px;background:var(--grey2);border-radius:3px;overflow:hidden;position:relative;}
+.vflow{position:absolute;top:0;left:-100%;width:100%;height:100%;background:linear-gradient(90deg,transparent,rgba(11,189,189,.6),transparent);animation:vf 2s linear infinite;}
+@keyframes vf{0%{left:-100%;}100%{left:100%;}}
+
+/* Alert log */
+.alw{background:var(--card);border-radius:var(--r);border:1px solid var(--border);overflow:hidden;margin-bottom:22px;}
+.alh{padding:13px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;}
+.ali{padding:10px 16px;border-bottom:1px solid var(--grey3);display:flex;align-items:center;gap:10px;transition:background .15s;animation:slideIn .3s ease;}
+@keyframes slideIn{from{opacity:0;transform:translateX(-6px);}to{opacity:1;transform:translateX(0);}}
+.ali:last-child{border-bottom:none;}
+.ali:hover{background:var(--grey3);}
+.adot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+.adot.ok{background:var(--ok);}
+.adot.warn{background:var(--warn);}
+.adot.crit{background:var(--crit);}
+.adot.info{background:var(--teal);}
+.adot.filling{background:#60A5FA;}
+.atxt{flex:1;font-size:12px;color:var(--navy);}
+.atxt b{font-weight:700;}
+.atm{font-size:10px;color:var(--grey);font-family:'DM Mono',monospace;white-space:nowrap;}
+
+/* Refresh btn */
+.rbtn{background:rgba(11,138,138,.1);color:var(--teal);border:1px solid rgba(11,138,138,.3);padding:6px 12px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:5px;font-family:'DM Sans',sans-serif;transition:all .2s;}
+.rbtn:hover{background:var(--teal);color:#fff;}
+.rbtn svg{transition:transform .6s;}
+.rbtn.spin svg{transform:rotate(360deg);}
+
+/* Modal */
+.moverlay{position:fixed;inset:0;background:rgba(10,22,40,.75);z-index:200;display:none;align-items:center;justify-content:center;padding:14px;backdrop-filter:blur(4px);}
+.moverlay.open{display:flex;}
+.modal{background:var(--card);border-radius:var(--r);width:100%;max-width:440px;max-height:88vh;overflow-y:auto;box-shadow:var(--shadow2);}
+.mhead{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;}
+.mclose{width:26px;height:26px;border-radius:50%;background:var(--grey3);border:none;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;color:var(--grey);}
+.mbody{padding:16px 18px;}
+.srow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;}
+.sbox{background:var(--offwhite);border-radius:var(--r2);padding:10px;text-align:center;}
+.sv{font-size:17px;font-weight:700;font-family:'DM Mono',monospace;color:var(--navy);}
+.sl{font-size:9px;color:var(--grey);margin-top:2px;text-transform:uppercase;letter-spacing:.4px;}
+.mchw{height:140px;margin-bottom:10px;}
+
+/* Sim speed */
+.simbar{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--grey);font-style:italic;}
+.sdot{width:6px;height:6px;border-radius:50%;background:var(--teal2);animation:pulse 1.5s infinite;}
+
+footer{background:var(--navy);padding:18px 20px;text-align:center;}
+footer p{font-size:11px;color:var(--grey);line-height:1.9;}
+footer strong{color:var(--teal2);}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-logo">Sense<span>Flow</span></div>
+  <div class="nav-right">
+    <div class="live-pill"><div class="live-dot"></div><div class="live-txt">LIVE</div></div>
+    <div class="nav-soc">Kalpataru Radiance CHS</div>
+    <div class="nav-time" id="navTime">--:--:--</div>
+  </div>
+</nav>
+
+<div class="hero">
+  <div class="hi">
+    <div><h1>Centralized Water Tank Monitoring</h1><p>Kalpataru Radiance CHS Ltd — All 32 tanks across 4 wings</p></div>
+    <div class="hstats">
+      <div class="hs"><div class="hs-v" id="hOk" style="color:var(--ok)">--</div><div class="hs-l">Normal</div></div>
+      <div class="hs"><div class="hs-v" id="hFill" style="color:#60A5FA">--</div><div class="hs-l">Filling</div></div>
+      <div class="hs"><div class="hs-v" id="hWarn" style="color:var(--warn)">--</div><div class="hs-l">Low</div></div>
+      <div class="hs"><div class="hs-v" id="hCrit" style="color:var(--crit)">--</div><div class="hs-l">Critical</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="main">
+
+  <div class="wtabs" id="wingTabs">
+    <button class="wtab active" data-wing="all">All Wings</button>
+    <button class="wtab" data-wing="A">Wing A</button>
+    <button class="wtab" data-wing="B">Wing B</button>
+    <button class="wtab" data-wing="C">Wing C</button>
+    <button class="wtab" data-wing="D">Wing D</button>
+    <button class="wtab" data-wing="common">Common</button>
+  </div>
+
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+    <div class="sec-ttl" style="margin-bottom:0;flex:1;">Tank Status — Click any tank for details</div>
+    <div class="simbar"><div class="sdot"></div>Tanks drain & auto-fill in real time</div>
+  </div>
+  <div class="tgrid" id="tankGrid"></div>
+
+  <div class="sec-ttl">7-Day Analytics</div>
+  <div class="aw">
+    <div class="ah">
+      <div>
+        <div style="font-size:14px;font-weight:700;color:var(--navy)">Tank Level Trends</div>
+        <div style="font-size:11px;color:var(--grey);margin-top:2px;" id="analyticsLabel">Average level — all 32 tanks — last 7 days</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="ctrls">
+          <button class="ctab active" data-chart="avg">Avg Level</button>
+          <button class="ctab" data-chart="low">Low Events</button>
+          <button class="ctab" data-chart="fill">Fill Cycles</button>
+        </div>
+        <button class="rbtn" id="refreshBtn">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Refresh
+        </button>
+      </div>
+    </div>
+    <div class="cwrap"><canvas id="mainChart"></canvas></div>
+  </div>
+
+  <!-- FUTURE CAPABILITY -->
+  <div class="sec-ttl">Future Capabilities — Phase 2</div>
+  <div class="future-grid">
+
+    <div class="fcard">
+      <div class="fcard-inner">
+        <div class="fcs-badge">Coming Soon</div>
+        <div class="pump-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+        </div>
+        <div class="ftitle">Submersible Pump Control</div>
+        <div class="fdesc">Automated pump start/stop based on tank levels. Dry-run protection. Runtime analytics.</div>
+        <div class="fcta">↗ Enquire about Phase 2</div>
+      </div>
+    </div>
+
+    <div class="fcard">
+      <div class="fcard-inner">
+        <div class="fcs-badge">Coming Soon</div>
+        <div class="valve-icon">
+          <div class="vpipe"><div class="vflow"></div></div>
+        </div>
+        <div class="ftitle">Motorized Valve Control</div>
+        <div class="fdesc">Auto open/close valves per tank. Overflow prevention. Remote manual override.</div>
+        <div class="fcta">↗ Enquire about Phase 2</div>
+      </div>
+    </div>
+
+    <div class="fcard">
+      <div class="fcard-inner">
+        <div class="fcs-badge">Coming Soon</div>
+        <div class="ficon">⚡</div>
+        <div class="ftitle">Pump Group Scheduling</div>
+        <div class="fdesc">Time-based pump schedules. Off-peak filling. Group A/B pump alternation logic.</div>
+        <div class="fcta">↗ Enquire about Phase 2</div>
+      </div>
+    </div>
+
+    <div class="fcard">
+      <div class="fcard-inner">
+        <div class="fcs-badge">Coming Soon</div>
+        <div class="ficon">📊</div>
+        <div class="ftitle">Consumption Reports</div>
+        <div class="fdesc">Monthly water usage reports per wing. Leakage detection. Society billing insights.</div>
+        <div class="fcta">↗ Enquire about Phase 2</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ALERT LOG -->
+  <div class="sec-ttl">Activity Log</div>
+  <div class="alw">
+    <div class="alh">
+      <div style="font-size:14px;font-weight:700;color:var(--navy);">Recent Alerts</div>
+      <div style="font-size:11px;color:var(--grey);">Auto-updates live</div>
+    </div>
+    <div id="alertLog"></div>
+  </div>
+
+</div>
+
+<footer>
+  <p><strong>SenseFlow</strong> — Sense. Monitor. Control.<br>
+  A Brand of MV Solutions &nbsp;·&nbsp; info@senseflow.in &nbsp;·&nbsp; +91 8097412355 &nbsp;·&nbsp; www.senseflow.in<br>
+  <span style="font-size:10px;color:#4a5568;">Demo interface prepared for Kalpataru Radiance CHS Ltd · © 2026 MV Solutions</span></p>
+</footer>
+
+<!-- MODAL -->
+<div class="moverlay" id="modalOverlay">
+  <div class="modal">
+    <div class="mhead">
+      <div>
+        <div style="font-size:15px;font-weight:700;color:var(--navy)" id="mTitle">--</div>
+        <div style="font-size:11px;color:var(--grey);margin-top:2px" id="mSub">--</div>
+      </div>
+      <button class="mclose" onclick="closeModal()">✕</button>
+    </div>
+    <div class="mbody">
+      <div class="srow">
+        <div class="sbox"><div class="sv" id="mLev">--</div><div class="sl">Current</div></div>
+        <div class="sbox"><div class="sv" id="mAvg">--</div><div class="sl">7-Day Avg</div></div>
+        <div class="sbox"><div class="sv" id="mLow">--</div><div class="sl">Low Days</div></div>
+      </div>
+      <div style="font-size:11px;font-weight:600;color:var(--grey);text-transform:uppercase;letter-spacing:.7px;margin-bottom:8px;">7-Day Level History</div>
+      <div class="mchw"><canvas id="modalChart"></canvas></div>
+      <div style="font-size:10px;color:var(--grey);text-align:center;" id="mUpdated">--</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// TANK DATA & SIMULATION
+// ═══════════════════════════════════════════════
+const WINGS=['A','B','C','D'];
+const T_TYPES=['Fire','Domestic','Drinking','Flush'];
+const UG_TYPES=['Domestic','Drinking','Flush'];
+const C_TYPES=['Shop','Club','Irrigation','Fire'];
+
+// Seeded random for consistent 7-day history
+function seeded(s){return()=>{s=Math.sin(s)*10000;return s-Math.floor(s);};}
+
+function genHistory(seed){
+  const r=seeded(seed);
+  let lv=Math.floor(r()*4)+2;
+  return Array.from({length:7},()=>{
+    const pts=[];
+    for(let h=0;h<4;h++){lv=Math.max(0,Math.min(6,lv+Math.floor((r()-.38)*2)));pts.push(lv);}
+    return pts;
+  });
+}
+
+let tanks=[];
+function buildTanks(){
+  tanks=[];
+  let seed=73;
+  WINGS.forEach(w=>{
+    T_TYPES.forEach(t=>{
+      const h=genHistory(seed++);
+      const lv=h[6][3];
+      tanks.push({id:`${w}-T-${t}`,wing:w,loc:'Terrace',type:t,level:lv,history:h,filling:false,drainRate:0.3+Math.random()*0.4});
+    });
+    UG_TYPES.forEach(t=>{
+      const h=genHistory(seed++);
+      const lv=h[6][3];
+      tanks.push({id:`${w}-UG-${t}`,wing:w,loc:'Underground',type:t,level:lv,history:h,filling:false,drainRate:0.2+Math.random()*0.3});
+    });
+  });
+  C_TYPES.forEach(t=>{
+    const h=genHistory(seed++);
+    const lv=h[6][3];
+    tanks.push({id:`COM-${t}`,wing:'common',loc:'Common',type:t,level:lv,history:h,filling:false,drainRate:0.25+Math.random()*0.35});
+  });
+}
+
+// Continuous level tracking (0-100 float)
+let levels={};
+function initLevels(){tanks.forEach(t=>{levels[t.id]=(t.level/6)*100;});}
+
+function statusOf(pct){
+  if(pct<=0)return'empty';
+  if(pct<18)return'crit';
+  if(pct<35)return'warn';
+  return'ok';
+}
+function dipLabel(pct){
+  if(pct<=0)return'Empty';
+  if(pct<18)return'Critical';
+  if(pct<35)return'Low';
+  if(pct<55)return'Medium';
+  if(pct<75)return'High';
+  if(pct<95)return'Near Full';
+  return'Full';
+}
+
+// ─── SIMULATION TICK ───────────────────────────
+// Drain slowly, auto-fill when critical, stop fill at 95%
+const SIM_INTERVAL=1800; // ms per tick
+const DRAIN_PER_TICK=1.2;
+const FILL_PER_TICK=4.5;
+
+function simTick(){
+  let changed=false;
+  tanks.forEach(t=>{
+    let pct=levels[t.id];
+    if(t.filling){
+      pct+=FILL_PER_TICK*(0.8+Math.random()*0.4);
+      if(pct>=95){pct=95;t.filling=false;addAlert('ok',`<b>${t.wing!=='common'?'Wing '+t.wing+' ':''}${t.type}</b> tank refilled — level restored`,t.loc);}
+    } else {
+      pct-=DRAIN_PER_TICK*t.drainRate*(0.7+Math.random()*0.6);
+      if(pct<=15&&!t.filling){
+        t.filling=true;
+        const severity=pct<=8?'crit':'warn';
+        addAlert(severity,`<b>${t.wing!=='common'?'Wing '+t.wing+' ':''}${t.type}</b> level critical — auto-fill initiated`,t.loc);
+      }
+    }
+    pct=Math.max(0,Math.min(100,pct));
+    levels[t.id]=pct;
+    t.level=Math.round((pct/100)*6);
+    t.status=t.filling?'filling':statusOf(pct);
+    changed=true;
+  });
+  if(changed){renderTanks();updateHero();renderMainChart();}
+}
+
+// ─── ALERT LOG ─────────────────────────────────
+let alertLog=[];
+const MAX_ALERTS=10;
+function addAlert(type,text,loc){
+  const now=new Date();
+  const time=now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:false});
+  alertLog.unshift({type,text,time,loc});
+  if(alertLog.length>MAX_ALERTS)alertLog.pop();
+  renderAlerts();
+}
+
+function renderAlerts(){
+  const el=document.getElementById('alertLog');
+  if(!el)return;
+  if(alertLog.length===0){
+    el.innerHTML='<div class="ali"><div class="adot info"></div><div class="atxt">System online — monitoring all 32 tanks</div><div class="atm">Now</div></div>';
+    return;
+  }
+  el.innerHTML=alertLog.map(a=>`
+    <div class="ali">
+      <div class="adot ${a.type}"></div>
+      <div class="atxt">${a.text} <span style="color:var(--grey);font-weight:400;">(${a.loc})</span></div>
+      <div class="atm">${a.time}</div>
+    </div>`).join('');
+}
+
+// ─── 7-DAY LABELS ──────────────────────────────
+const days7=[];
+for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days7.push(d.toLocaleDateString('en-IN',{month:'short',day:'numeric'}));}
+
+// ─── RENDER TANK GRID ──────────────────────────
+let activeWing='all';
+function renderTanks(){
+  const grid=document.getElementById('tankGrid');
+  if(!grid)return;
+  const list=activeWing==='all'?tanks:tanks.filter(t=>t.wing===activeWing);
+  grid.innerHTML=list.map(t=>{
+    const pct=levels[t.id]||0;
+    const st=t.status;
+    const dipSt=st==='filling'?'filling':st;
+    const activeDips=Math.round((pct/100)*6);
+    const dips=[6,5,4,3,2,1].map(d=>`<div class="dip ${d<=activeDips?'on '+dipSt:''}"></div>`).join('');
+    const wLabel=t.wing!=='common'?'Wing '+t.wing+' ':'';
+    const badgeMap={ok:'b-ok',warn:'b-warn',crit:'b-crit',empty:'b-empty',filling:'b-filling'};
+    const badgeTxt={ok:'Good',warn:'Low',crit:'Critical',empty:'Empty',filling:'Filling'};
+    return`<div class="tc ${st}" onclick="openModal('${t.id}')">
+      <div class="tch">
+        <div class="tcn">${wLabel}${t.type}</div>
+        <div class="tcb ${badgeMap[st]||'b-empty'}">${badgeTxt[st]||st}</div>
+      </div>
+      <div class="tv">
+        <div class="tb">
+          <div class="tf f-${st}" style="height:${Math.max(2,pct)}%"></div>
+          <div class="tpct">${Math.round(pct)}%</div>
+        </div>
+        <div class="dips">${dips}</div>
+      </div>
+      <div class="tcf">
+        <div class="tcl">${dipLabel(pct)}</div>
+        <div class="tcloc">${t.loc.split(' ')[0]}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ─── HERO STATS ────────────────────────────────
+function updateHero(){
+  const ok=tanks.filter(t=>t.status==='ok').length;
+  const fill=tanks.filter(t=>t.filling).length;
+  const warn=tanks.filter(t=>t.status==='warn').length;
+  const crit=tanks.filter(t=>t.status==='crit'||t.status==='empty').length;
+  document.getElementById('hOk').textContent=ok;
+  document.getElementById('hFill').textContent=fill;
+  document.getElementById('hWarn').textContent=warn;
+  document.getElementById('hCrit').textContent=crit;
+}
+
+// ─── MAIN CHART ────────────────────────────────
+let mainCI=null;
+let activeChart='avg';
+function getChartData(type){
+  const list=activeWing==='all'?tanks:tanks.filter(t=>t.wing===activeWing);
+  if(type==='avg'){
+    return days7.map((_,di)=>{
+      const vals=list.map(t=>{const pts=t.history[di];return pts.reduce((a,b)=>a+b,0)/pts.length;});
+      return+(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(2);
+    });
+  }
+  if(type==='low'){
+    return days7.map((_,di)=>list.reduce((c,t)=>c+(t.history[di].some(v=>v<=2)?1:0),0));
+  }
+  if(type==='fill'){
+    return days7.map((_,di)=>list.reduce((c,t)=>{
+      const pts=t.history[di];let fc=0;
+      for(let i=1;i<pts.length;i++)if(pts[i]>pts[i-1]+1)fc++;
+      return c+fc;
+    },0));
+  }
+}
+function renderMainChart(){
+  const ctx=document.getElementById('mainChart');
+  if(!ctx)return;
+  if(mainCI)mainCI.destroy();
+  const data=getChartData(activeChart);
+  const isLine=activeChart==='avg';
+  mainCI=new Chart(ctx,{
+    type:isLine?'line':'bar',
+    data:{labels:days7,datasets:[{
+      label:activeChart==='avg'?'Avg Level (0–6)':activeChart==='low'?'Tanks with Low Level':'Fill Cycles',
+      data,
+      backgroundColor:isLine?'rgba(11,138,138,.1)':'rgba(11,138,138,.7)',
+      borderColor:'#0B8A8A',borderWidth:2,fill:isLine,tension:0.4,
+      pointBackgroundColor:'#0B8A8A',pointRadius:4,pointHoverRadius:6,
+      borderRadius:isLine?0:4,
+    }]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{backgroundColor:'#0A1628',titleFont:{family:'DM Sans',size:11},bodyFont:{family:'DM Mono',size:11},padding:10,cornerRadius:6}},
+      scales:{
+        x:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{family:'DM Sans',size:10},color:'#8A9BB0'}},
+        y:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{family:'DM Mono',size:10},color:'#8A9BB0'},min:0,max:isLine?6:undefined}
+      }
+    }
+  });
+}
+
+// ─── MODAL ─────────────────────────────────────
+let modalCI=null;
+function openModal(id){
+  const t=tanks.find(x=>x.id===id);if(!t)return;
+  const pct=levels[t.id]||0;
+  const wl=t.wing!=='common'?'Wing '+t.wing+' ':'';
+  document.getElementById('mTitle').textContent=wl+t.type+' Tank';
+  document.getElementById('mSub').textContent=t.loc+' · '+Math.round(pct)+'% Full';
+  document.getElementById('mLev').textContent=dipLabel(pct);
+  document.getElementById('mLev').style.color=t.status==='ok'?'var(--ok)':t.status==='warn'?'var(--warn)':t.status==='filling'?'#60A5FA':'var(--crit)';
+  const flat=t.history.flat();
+  document.getElementById('mAvg').textContent=(flat.reduce((a,b)=>a+b,0)/flat.length).toFixed(1);
+  document.getElementById('mLow').textContent=t.history.filter(d=>d.some(v=>v<=2)).length+' days';
+  document.getElementById('mUpdated').textContent='Last updated: '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const mc=document.getElementById('modalChart');
+  if(modalCI)modalCI.destroy();
+  const dayAvgs=t.history.map(d=>(d.reduce((a,b)=>a+b,0)/d.length).toFixed(2));
+  modalCI=new Chart(mc,{
+    type:'line',
+    data:{labels:days7,datasets:[{data:dayAvgs,borderColor:'#0B8A8A',backgroundColor:'rgba(11,138,138,.08)',fill:true,tension:0.4,pointBackgroundColor:'#0B8A8A',pointRadius:3,borderWidth:2}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{backgroundColor:'#0A1628',bodyFont:{family:'DM Mono',size:10},padding:8,cornerRadius:4}},scales:{x:{grid:{display:false},ticks:{font:{family:'DM Sans',size:10},color:'#8A9BB0'}},y:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{family:'DM Mono',size:10},color:'#8A9BB0'},min:0,max:6}}}
+  });
+  document.getElementById('modalOverlay').classList.add('open');
+}
+function closeModal(){document.getElementById('modalOverlay').classList.remove('open');}
+document.getElementById('modalOverlay').addEventListener('click',function(e){if(e.target===this)closeModal();});
+
+// ─── EVENTS ────────────────────────────────────
+document.getElementById('wingTabs').addEventListener('click',function(e){
+  const b=e.target.closest('.wtab');if(!b)return;
+  document.querySelectorAll('.wtab').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');activeWing=b.dataset.wing;
+  const lbl=activeWing==='all'?'all 32 tanks':activeWing==='common'?'common tanks':'Wing '+activeWing+' tanks';
+  document.getElementById('analyticsLabel').textContent=`Average level — ${lbl} — last 7 days`;
+  renderTanks();renderMainChart();
+});
+
+document.querySelectorAll('.ctab').forEach(b=>{
+  b.addEventListener('click',function(){
+    document.querySelectorAll('.ctab').forEach(x=>x.classList.remove('active'));
+    this.classList.add('active');activeChart=this.dataset.chart;renderMainChart();
+  });
+});
+
+document.getElementById('refreshBtn').addEventListener('click',function(){
+  this.classList.add('spin');
+  simTick();
+  setTimeout(()=>this.classList.remove('spin'),600);
+});
+
+// ─── CLOCK ─────────────────────────────────────
+function tick(){document.getElementById('navTime').textContent=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}
+setInterval(tick,1000);tick();
+
+// ─── INIT ──────────────────────────────────────
+buildTanks();
+initLevels();
+renderTanks();
+updateHero();
+renderMainChart();
+renderAlerts();
+
+// Kickstart simulation
+setInterval(simTick,SIM_INTERVAL);
+
+// Seed initial alerts
+setTimeout(()=>addAlert('info','System online — all 32 tanks connected','All Wings'),500);
+setTimeout(()=>addAlert('ok','Wing A Domestic refilled — level restored','Terrace'),3000);
+</script>
+</body>
+</html>

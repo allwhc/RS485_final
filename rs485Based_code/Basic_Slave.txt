@@ -1,0 +1,337 @@
+/*
+ * ============================================================
+ * RS485 TEST - ESP32 SLAVE (with Acknowledgment)
+ * ============================================================
+ * 
+ * PURPOSE: Respond to ESP32 Master commands over RS485
+ *   - ALWAYS sends acknowledgment response after every command
+ *   - Reports LED status
+ *   - Controls LED on command
+ *   - Ignores commands for other addresses
+ *   - Shows all activity on Serial Monitor
+ *
+ * ⚠️ CHANGE SLAVE ADDRESS BELOW FOR EACH ESP32:
+ *    ESP32 #1: MY_ADDRESS = 1
+ *    ESP32 #2: MY_ADDRESS = 2
+ *
+ * WIRING:
+ *   ESP32 GPIO17 (UART2 TX) ──→ RS485 Module RXD (through level shifter if needed)
+ *   ESP32 GPIO16 (UART2 RX) ←── RS485 Module TXD (through level shifter if needed)
+ *   ESP32 3.3V                ──→ RS485 Module VCC (if module is 3.3V compatible)
+ *   OR use level shifter for 5V modules
+ *   ESP32 GND                  ──→ RS485 Module GND
+ *   GPIO2 (Built-in LED)       ──→ External LED with resistor (or use built-in LED)
+ *
+ *   RS485 Bus: A↔A, B↔B, GND↔GND
+ *
+ * SERIAL MONITOR: 115200 baud
+ *
+ * ============================================================
+ * COMMUNICATION FLOW:
+ * ============================================================
+ *
+ *   Master sends [0xAA][ADDR][CMD][CHK] → 4 bytes
+ *     │
+ *     ├─ Address matches MY_ADDRESS?
+ *     │    YES → Execute command
+ *     │         → Send response [0xBB][ADDR][LED][CHK] → 4 bytes
+ *     │         → Master sees: "OK"
+ *     │
+ *     │    NO  → Ignore silently
+ *     │         → Master gets no response
+ *     │         → Master retries 3x
+ *     │         → Master shows: "TIMEOUT"
+ *
+ * ============================================================
+ */
+
+#include <HardwareSerial.h>
+
+// ============================================================
+// ⚠️ SET YOUR SLAVE ADDRESS HERE ⚠️
+// ============================================================
+// ESP32 #1 → 1
+// ESP32 #2 → 2
+// Just change this, flash, done!
+
+#define MY_ADDRESS  3
+
+// ============================================================
+// PIN DEFINITIONS (ESP32)
+// ============================================================
+#define RS485_RX_PIN    16    // UART2 RX pin (connect to module TXD)
+#define RS485_TX_PIN    17    // UART2 TX pin (connect to module RXD)
+#define LED_PIN         2     // Built-in LED on most ESP32 boards
+
+// UART configuration
+#define RS485_UART      2     // Use UART2
+#define RS485_BAUD      9600
+#define SERIAL_BAUD     115200
+
+// ============================================================
+// PROTOCOL (must match ESP32 Master)
+// ============================================================
+#define MASTER_HEADER   0xAA
+#define SLAVE_HEADER    0xBB
+#define CMD_STATUS      0x01
+#define CMD_LED_ON      0x02
+#define CMD_LED_OFF     0x03
+#define CMD_LED_TOGGLE  0x04
+#define CMD_PING        0x05
+
+// ============================================================
+// GLOBAL VARIABLES
+// ============================================================
+HardwareSerial rs485(RS485_UART);
+
+bool ledState = false;
+
+// Statistics
+unsigned long msgReceived = 0;    // Total valid messages for us
+unsigned long msgIgnored = 0;     // Messages for other addresses
+unsigned long msgBadChecksum = 0; // Checksum errors
+unsigned long msgBadHeader = 0;   // Bad header bytes
+unsigned long responseSent = 0;   // Responses we sent back
+
+unsigned long lastMsgTime = 0;
+unsigned long bootTime = 0;
+
+// ============================================================
+// SETUP
+// ============================================================
+void setup() {
+  // Initialize Serial for debugging
+  Serial.begin(SERIAL_BAUD);
+  
+  // Initialize RS485 UART
+  rs485.begin(RS485_BAUD, SERIAL_8N1, RS485_RX_PIN, RS485_TX_PIN);
+
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);
+
+  bootTime = millis();
+
+  Serial.println(F("\n╔══════════════════════════════╗"));
+  Serial.print(F("║  RS485 SLAVE #"));
+  Serial.print(MY_ADDRESS);
+  Serial.println(F("              ║"));
+  Serial.println(F("║  ESP32                       ║"));
+  Serial.println(F("╠══════════════════════════════╣"));
+  Serial.print(F("║  Address  : "));
+  Serial.println(MY_ADDRESS);
+  Serial.print(F("║  LED Pin  : GPIO"));
+  Serial.println(LED_PIN);
+  Serial.print(F("║  UART     : UART"));
+  Serial.println(RS485_UART);
+  Serial.print(F("║  RX Pin   : GPIO"));
+  Serial.println(RS485_RX_PIN);
+  Serial.print(F("║  TX Pin   : GPIO"));
+  Serial.println(RS485_TX_PIN);
+  Serial.print(F("║  Baud     : "));
+  Serial.println(RS485_BAUD);
+  Serial.println(F("║  Waiting for master..."));
+  Serial.println(F("╚══════════════════════════════╝\n"));
+
+  // Blink LED 3 times at boot to show it's alive
+  for (int i = 0; i < 3; i++) {
+    digitalWrite(LED_PIN, HIGH);
+    delay(100);
+    digitalWrite(LED_PIN, LOW);
+    delay(100);
+  }
+  // Quick blink pattern to show address (1 blink = addr 1, 2 blinks = addr 2)
+  delay(300);
+  for (int i = 0; i < MY_ADDRESS; i++) {
+    digitalWrite(LED_PIN, HIGH);
+    delay(300);
+    digitalWrite(LED_PIN, LOW);
+    delay(300);
+  }
+}
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
+void loop() {
+  // Wait for at least 4 bytes (one complete frame)
+  if (rs485.available() >= 4) {
+    processIncoming();
+  }
+
+  // Show "alive" message every 30 seconds if no communication
+  static unsigned long lastAlive = 0;
+  if (millis() - lastAlive > 30000) {
+    lastAlive = millis();
+    Serial.print(F("[Alive] Uptime: "));
+    printUptime();
+    Serial.print(F(" | Msgs: "));
+    Serial.print(msgReceived);
+    Serial.print(F(" | Ignored: "));
+    Serial.print(msgIgnored);
+    Serial.print(F(" | LED: "));
+    Serial.println(ledState ? "ON" : "OFF");
+  }
+}
+
+// ============================================================
+// PROCESS INCOMING FRAME
+// ============================================================
+void processIncoming() {
+  uint8_t buf[4];
+
+  // Read 4 bytes
+  for (int i = 0; i < 4; i++) {
+    buf[i] = rs485.read();
+  }
+
+  // Flush any extra bytes (noise or leftover)
+  while (rs485.available()) {
+    rs485.read();
+  }
+
+  // ── CHECK 1: Header ──
+  if (buf[0] != MASTER_HEADER) {
+    msgBadHeader++;
+    Serial.print(F("  [!] Bad header: 0x"));
+    Serial.print(buf[0], HEX);
+    Serial.print(F(" (expected 0x"));
+    Serial.print(MASTER_HEADER, HEX);
+    Serial.println(F(")"));
+    return;
+  }
+
+  // ── CHECK 2: Is this for us? ──
+  if (buf[1] != MY_ADDRESS) {
+    msgIgnored++;
+    // Uncomment to see all bus traffic:
+    // Serial.print(F("  [skip] For Slave "));
+    // Serial.print(buf[1]);
+    // Serial.print(F(" CMD:0x"));
+    // Serial.println(buf[2], HEX);
+    return;
+  }
+
+  // ── CHECK 3: Checksum ──
+  uint8_t expectedChecksum = buf[0] ^ buf[1] ^ buf[2];
+  if (expectedChecksum != buf[3]) {
+    msgBadChecksum++;
+    Serial.print(F("  [!] CHECKSUM FAIL | Got:0x"));
+    Serial.print(buf[3], HEX);
+    Serial.print(F(" Expected:0x"));
+    Serial.println(expectedChecksum, HEX);
+    // Don't respond — master will retry
+    return;
+  }
+
+  // ═══ VALID FRAME FOR US ═══
+  msgReceived++;
+  lastMsgTime = millis();
+
+  uint8_t cmd = buf[2];
+
+  // Execute command
+  switch (cmd) {
+    case CMD_PING:
+      Serial.print(F("[#"));
+      Serial.print(msgReceived);
+      Serial.println(F("] PING → Responding"));
+      break;
+
+    case CMD_STATUS:
+      Serial.print(F("[#"));
+      Serial.print(msgReceived);
+      Serial.print(F("] STATUS → LED="));
+      Serial.println(ledState ? "ON" : "OFF");
+      break;
+
+    case CMD_LED_ON:
+      ledState = true;
+      digitalWrite(LED_PIN, HIGH);
+      Serial.print(F("[#"));
+      Serial.print(msgReceived);
+      Serial.println(F("] LED ON  ★ "));
+      break;
+
+    case CMD_LED_OFF:
+      ledState = false;
+      digitalWrite(LED_PIN, LOW);
+      Serial.print(F("[#"));
+      Serial.print(msgReceived);
+      Serial.println(F("] LED OFF ○"));
+      break;
+
+    case CMD_LED_TOGGLE:
+      ledState = !ledState;
+      digitalWrite(LED_PIN, ledState ? HIGH : LOW);
+      Serial.print(F("[#"));
+      Serial.print(msgReceived);
+      Serial.print(F("] TOGGLE → LED="));
+      Serial.println(ledState ? "ON ★" : "OFF ○");
+      break;
+
+    default:
+      Serial.print(F("[#"));
+      Serial.print(msgReceived);
+      Serial.print(F("] UNKNOWN CMD: 0x"));
+      Serial.println(cmd, HEX);
+      break;
+  }
+
+  // ═══ SEND ACKNOWLEDGMENT RESPONSE ═══
+  sendResponse();
+}
+
+// ============================================================
+// SEND RESPONSE (ACKNOWLEDGMENT)
+// ============================================================
+void sendResponse() {
+  // Delay to let bus settle and master switch to RX mode
+  delay(2);
+
+  uint8_t response[4];
+  response[0] = SLAVE_HEADER;       // 0xBB
+  response[1] = MY_ADDRESS;          // Our address
+  response[2] = ledState ? 1 : 0;   // Current LED state
+  response[3] = response[0] ^ response[1] ^ response[2];  // Checksum
+
+  // Send all 4 bytes
+  rs485.write(response, 4);
+  
+  // Flush to ensure data is sent
+  rs485.flush();
+
+  responseSent++;
+
+  // Show what we sent
+  Serial.print(F("     ACK → [0xBB][Addr:"));
+  Serial.print(MY_ADDRESS);
+  Serial.print(F("][LED:"));
+  Serial.print(response[2]);
+  Serial.print(F("][Chk:0x"));
+  Serial.print(response[3], HEX);
+  Serial.print(F("]  (ACK #"));
+  Serial.print(responseSent);
+  Serial.println(F(")"));
+}
+
+// ============================================================
+// PRINT UPTIME
+// ============================================================
+void printUptime() {
+  unsigned long sec = (millis() - bootTime) / 1000;
+  unsigned long minutes = sec / 60;
+  unsigned long hours = minutes / 60;
+  sec = sec % 60;
+  minutes = minutes % 60;
+
+  if (hours > 0) {
+    Serial.print(hours);
+    Serial.print(F("h "));
+  }
+  if (minutes > 0) {
+    Serial.print(minutes);
+    Serial.print(F("m "));
+  }
+  Serial.print(sec);
+  Serial.print(F("s"));
+}

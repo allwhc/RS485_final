@@ -1,0 +1,1649 @@
+// ============================================================
+//  SenseFlow Motorized Valve Controller - RS485 Slave
+//  Device   : DIP Valve Controller (configurable 1-6 sensors)
+//  Device ID: stored in Preferences (default MY_ADDRESS_DEFAULT)
+//  Version  : 11.0.0
+//  Code     : SF-MVC-2026-11
+//
+//  -- Valve logic ------------------------------------------
+//  1.  Two relays, software interlock (never both ON)
+//  2.  Relay stays ON during mid-travel (both LS open)
+//  3.  Power-on recovery - drives OPEN if no LS seen
+//  4.  Fault timer - 3 min no LS = FAULT
+//  5.  Fault retry timeline:
+//        0:00 fault declared  - both LEDs fast blink
+//        5:00 retry starts    - red solid, green slow blink
+//        8:00 retry timeout   - both LEDs fast blink
+//        repeats forever, exits immediately on any LS
+//  6.  LS_ERROR - both LS HIGH simultaneously
+//  7.  Non-blocking debounce 1000ms FB, 50ms buttons
+//  8.  LED: green=open/opening  red=closed/closing
+//
+//  -- DIP sensors ------------------------------------------
+//  9.  Configurable 1-6 sensors via SENSOR_COUNT define
+//  10. Fixed GPIO order: 32,33,14,27,34,35 (first N used)
+//  11. Hardcoded percent table per sensor count
+//  12. 2000ms debounce, physics validation, sensor error detection
+//  13. Addressable LED (GPIO 15) shows water level colour
+//
+//  -- mvsConnect UI ----------------------------------------
+//  12. View-only + control UI, auto-refresh 3s
+//  13. No pins registered - cannot interfere with valve
+//
+//  -- Pin changes (v11) ------------------------------------
+//  LED_CLOSE moved 25->13  (GPIO25=DAC1 conflicted with WiFi)
+//  LEVEL_75  moved 26->14  (GPIO26=DAC2 same issue)
+//
+//  -- Auto mode (v13) --------------------------------------
+//  14. Auto open/close based on water level thresholds
+//  15. minPercent: open valve when level <= this value
+//  16. maxPercent: close valve when level >= this value
+//  17. Only fires from STATE_OPEN or STATE_CLOSED (stable states)
+//  18. Silent in FAULT, LS_ERROR, RECOVERY states
+//  19. Toggle saved in Preferences, survives reboot
+//
+//  -- Preferences (v13) ------------------------------------
+//  20. Device ID changeable from UI (1-20), saved in NVS
+//  21. AP name ends with device ID: SenseFlow-Valve-{id}_mvstech
+//  22. ID change triggers auto reboot after 3s
+//
+//  -- RS485 Slave ------------------------------------------
+//  23. UART2, GPIO16=RX, GPIO17=TX, 9600 baud
+//  24. Auto flow control module - no DE/RE pin needed
+//  25. Listens only when master addresses stored device ID
+//  26. Local buttons + serial still work independently
+//
+//  -- Protocol ---------------------------------------------
+//  Frame: [0xAA][DEVICE_ID][CMD][PAYLOAD_LEN][PAYLOAD...][XOR]
+//
+//  Master -> Slave commands:
+//    CMD 0x01 PING           no payload
+//    CMD 0x10 GET_STATUS     no payload
+//    CMD 0x20 VALVE_OPEN     no payload
+//    CMD 0x21 VALVE_CLOSE    no payload
+//    CMD 0x40 SET_MIN_LEVEL  1 byte: percent (0/25/50/75/100)
+//    CMD 0x41 SET_MAX_LEVEL  1 byte: percent (0/25/50/75/100)
+//    CMD 0x42 SET_AUTO_MODE  1 byte: 0=manual 1=auto
+//    CMD 0x43 GET_CONFIG     no payload
+//
+//  Slave -> Master responses:
+//    CMD 0x02 PONG        4 bytes: [class][sensorType][sensorCount][featureFlags]
+//    CMD 0x11 STATUS_RESP 4 bytes: [valveState][sensorBits][confirmedPct][flags]
+//                         flags: bit0=sensorError bit1=faultRetrying
+//                                bit2=relayFwd    bit3=relayRev
+//                                bit4=autoMode
+//    CMD 0x30 ACK         1 byte:  [result code]
+//    CMD 0x44 CONFIG_RESP 3 bytes: [minPercent][maxPercent][autoMode]
+//    CMD 0xFF ERROR        1 byte:  [error code]
+//
+//  ACK result codes:
+//    0x00 = executed
+//    0x01 = already in that state
+//    0x02 = rejected - FAULT state
+//    0x03 = rejected - LS_ERROR state
+//    0x04 = rejected - RECOVERY state
+//
+//  ERROR codes:
+//    0x01 = bad checksum
+//    0x02 = unknown command
+//    0x03 = payload length mismatch
+//    0x04 = invalid value
+// ============================================================
+
+#include <WiFi.h>
+#include <Preferences.h>
+#include <MvsConnect.h>
+#include <mvsota_esp32.h>
+#include <FastLED_min.h>
+
+// -- Device config defaults ------------------------------------
+#define MY_ADDRESS_DEFAULT  1      // used only if no saved ID in Preferences
+#define DEVICE_NAME         "SenseFlow-Valve"
+#define FIRMWARE_VERSION    "11.0.0"
+#define FIRMWARE_CODE       "SF-MVC-2026-11"
+#define AP_SUFFIX           "_mvstech"
+#define AP_PASSWORD         "mvstech9867"
+
+// ── Valve pins ────────────────────────────────────────────────
+#define BTN_FORWARD    21
+#define BTN_REVERSE    22
+#define RELAY_FORWARD   4
+#define RELAY_REVERSE   5
+#define FB_FORWARD     18
+#define FB_REVERSE     19
+#define LED_OPEN       23   // Green
+#define LED_CLOSE      13   // Red  (moved from 25 - DAC1 conflicted with WiFi)
+
+// ── DIP water level sensor config ────────────────────────────
+//  ONLY change SENSOR_COUNT (1-6). GPIO order is fixed.
+//  First SENSOR_COUNT pins from LEVEL_PINS[] are used.
+//  GPIO 34,35 are input-only — external 10K pulldown required.
+#define SENSOR_COUNT  4   // ← CHANGE THIS: 1 to 6
+#define LED_DATA_PIN  15  // WS2812B addressable LED data pin
+
+// Fixed GPIO order — bottom probe to top probe
+const uint8_t LEVEL_PINS[6] = {32, 33, 14, 27, 34, 35};
+
+// Percent table — hardcoded clean values per sensor count
+// Row index = SENSOR_COUNT, column = sensor index (bottom to top)
+// Last entry in each row is always 100%
+const uint8_t LEVEL_PCT[7][6] = {
+  {  0,   0,   0,   0,   0,   0},  // 0 — unused
+  {100,   0,   0,   0,   0,   0},  // 1 sensor
+  { 50, 100,   0,   0,   0,   0},  // 2 sensors
+  { 33,  67, 100,   0,   0,   0},  // 3 sensors
+  { 25,  50,  75, 100,   0,   0},  // 4 sensors (default)
+  { 20,  40,  60,  80, 100,   0},  // 5 sensors
+  { 17,  33,  50,  67,  83, 100},  // 6 sensors
+};
+
+// ── RS485 pins ────────────────────────────────────────────────
+#define RS485_RX_PIN   16   // UART2 RX
+#define RS485_TX_PIN   17   // UART2 TX
+#define RS485_BAUD     9600
+
+// ── Timing ────────────────────────────────────────────────────
+#define FAULT_TIMEOUT_MS        (3UL * 60UL * 1000UL)
+#define FAULT_RETRY_INTERVAL_MS (5UL * 60UL * 1000UL)
+#define BLINK_INTERVAL_MS       500UL
+#define BLINK_INTERVAL_SLOW_MS  1500UL
+#define DEBOUNCE_MS             1000UL
+#define DEBOUNCE_BTN_MS         50UL
+#define DEBOUNCE_LEVEL_MS       2000UL
+#define RS485_RESPONSE_DELAY_MS 2      // ms before sending response
+
+// ── Protocol constants ────────────────────────────────────────
+#define MASTER_HEADER  0xAA
+#define SLAVE_HEADER   0xBB
+
+// Master -> Slave commands
+#define CMD_PING        0x01
+#define CMD_GET_STATUS  0x10
+#define CMD_VALVE_OPEN  0x20
+#define CMD_VALVE_CLOSE 0x21
+#define CMD_SET_MIN_LEVEL 0x40
+#define CMD_SET_MAX_LEVEL 0x41
+#define CMD_SET_AUTO_MODE 0x42
+#define CMD_GET_CONFIG    0x43
+
+// Slave -> Master responses
+#define CMD_PONG        0x02
+#define CMD_STATUS_RESP 0x11
+#define CMD_ACK         0x30
+#define CMD_CONFIG_RESP 0x44
+#define CMD_ERROR       0xFF
+
+// ACK result codes
+#define ACK_EXECUTED    0x00
+#define ACK_ALREADY     0x01
+#define ACK_FAULT       0x02
+#define ACK_LS_ERROR    0x03
+#define ACK_RECOVERY    0x04
+
+// ERROR codes
+#define ERR_BAD_CHECKSUM 0x01
+#define ERR_UNKNOWN_CMD  0x02
+#define ERR_BAD_PAYLEN   0x03
+#define ERR_INVALID_VAL  0x04
+
+// Capability descriptor
+#define CAP_CLASS_VALVE      0x01
+#define CAP_SENSOR_DIP       0x01
+#define CAP_FLAG_HAS_VALVE   0x01
+#define CAP_FLAG_HAS_RELAY   0x02
+#define CAP_FLAG_HAS_FAULT   0x04
+
+// -- mvsConnect ------------------------------------------------
+MvsConnect device(DEVICE_NAME, FIRMWARE_VERSION);
+MvsOTA mvsota;
+
+// -- Preferences -----------------------------------------------
+Preferences prefs;
+
+// -- Runtime config (loaded from Preferences at boot) ----------
+uint8_t  myAddress   = MY_ADDRESS_DEFAULT;
+bool     autoMode    = false;
+uint8_t  minPercent  = 25;
+uint8_t  maxPercent  = 75;
+
+// -- Deferred action flags (set in HTTP handler, executed in loop) --
+volatile bool    pendingSave       = false;
+volatile bool    pendingReboot     = false;
+volatile uint8_t pendingNewAddress = 0;
+
+// -- RS485 serial ----------------------------------------------
+HardwareSerial rs485(2);   // UART2
+
+// ── Valve state ───────────────────────────────────────────────
+enum ValveState {
+  STATE_RECOVERY,   // 0
+  STATE_OPENING,    // 1
+  STATE_OPEN,       // 2
+  STATE_CLOSING,    // 3
+  STATE_CLOSED,     // 4
+  STATE_FAULT,      // 5
+  STATE_LS_ERROR    // 6
+};
+
+ValveState valveState = STATE_RECOVERY;
+
+// ── Fault timer ───────────────────────────────────────────────
+unsigned long faultTimerStart  = 0;
+bool          faultTimerActive = false;
+
+// ── Fault retry ───────────────────────────────────────────────
+unsigned long faultRetryTimerStart   = 0;
+bool          faultRetrying          = false;
+unsigned long faultRetryAttemptStart = 0;
+int           faultRetryCount        = 0;
+
+// ── Relay state tracking ──────────────────────────────────────
+bool currentRelayFwd = false;
+bool currentRelayRev = false;
+
+// ── Debounce struct ───────────────────────────────────────────
+struct Debounce {
+  bool          lastRaw;
+  bool          stableValue;
+  unsigned long stableStart;
+};
+
+Debounce dbOpen     = {false, false, 0};
+Debounce dbClose    = {false, false, 0};
+Debounce dbBtnFwd   = {true,  true,  0};
+Debounce dbBtnRev   = {true,  true,  0};
+// Sensor debounce array — sized to max sensors (6)
+Debounce dbLevel[6] = {
+  {false, false, 0},
+  {false, false, 0},
+  {false, false, 0},
+  {false, false, 0},
+  {false, false, 0},
+  {false, false, 0},
+};
+
+bool lastBtnFwd = true;
+bool lastBtnRev = true;
+
+// ── Both-button hold to exit auto mode ───────────────────────
+#define BOTH_BTN_HOLD_MS  3000UL   // hold duration to exit auto mode
+unsigned long bothBtnHoldStart = 0;
+bool          bothBtnHolding   = false;
+
+// ── DIP sensor stable values (array, indexed 0..SENSOR_COUNT-1) ──
+bool levelActive[6] = {false, false, false, false, false, false};
+
+// ── Addressable LED ───────────────────────────────────────────
+CRGB rgbLeds[1];
+
+// ── Sensor validation results ─────────────────────────────────
+bool sensorError    = false;
+int  confirmedLevel = 0;
+
+// ── RS485 stats ───────────────────────────────────────────────
+unsigned long rs485MsgReceived  = 0;
+unsigned long rs485MsgIgnored   = 0;
+unsigned long rs485BadChecksum  = 0;
+unsigned long rs485ResponseSent = 0;
+
+// ============================================================
+//  NON-BLOCKING DEBOUNCE
+// ============================================================
+bool updateDebounce(Debounce &db, bool rawReading, unsigned long debounceMs) {
+  if (rawReading != db.lastRaw) {
+    db.lastRaw     = rawReading;
+    db.stableStart = millis();
+  } else {
+    if ((millis() - db.stableStart) >= debounceMs) {
+      db.stableValue = rawReading;
+    }
+  }
+  return db.stableValue;
+}
+
+// ============================================================
+//  WATER LEVEL PERCENT — returns confirmedLevel directly
+//  (confirmedLevel set by validateSensors)
+// ============================================================
+int getWaterLevelPercent() {
+  return confirmedLevel;
+}
+
+// ============================================================
+//  SENSOR VALIDATION
+//  Sensors must be consecutive from index 0 upward.
+//  Any gap = sensor error. confirmedLevel from LEVEL_PCT table.
+// ============================================================
+void validateSensors() {
+  // Find highest consecutive active sensor from bottom
+  int confirmedIdx = -1;  // -1 = none active
+  for (int i = 0; i < SENSOR_COUNT; i++) {
+    if (levelActive[i]) confirmedIdx = i;
+    else break;  // gap found — stop here
+  }
+
+  // Set confirmed level from table
+  confirmedLevel = (confirmedIdx >= 0) ? LEVEL_PCT[SENSOR_COUNT][confirmedIdx] : 0;
+
+  // Sensor error: any active sensor above the confirmed consecutive run
+  sensorError = false;
+  for (int i = confirmedIdx + 1; i < SENSOR_COUNT; i++) {
+    if (levelActive[i]) { sensorError = true; break; }
+  }
+}
+
+// ============================================================
+//  PREFERENCES — load/save config
+// ============================================================
+void loadPreferences() {
+  prefs.begin("senseflow", true);  // read-only
+  myAddress   = prefs.getUChar("devid",    MY_ADDRESS_DEFAULT);
+  autoMode    = prefs.getBool ("automode", false);
+  minPercent  = prefs.getUChar("minpct",   25);
+  maxPercent  = prefs.getUChar("maxpct",   75);
+  prefs.end();
+
+  // Sanity check loaded values
+  if (myAddress  < 1 || myAddress > 20)  myAddress  = MY_ADDRESS_DEFAULT;
+  // Sanity: reset to first and last sensor levels if invalid
+  uint8_t defaultMin = LEVEL_PCT[SENSOR_COUNT][0];                    // lowest sensor
+  uint8_t defaultMax = LEVEL_PCT[SENSOR_COUNT][SENSOR_COUNT - 1];     // highest = 100%
+  if (!isValidPercent(minPercent)) minPercent = defaultMin;
+  if (!isValidPercent(maxPercent)) maxPercent = defaultMax;
+  if (minPercent >= maxPercent)  { minPercent = defaultMin; maxPercent = defaultMax; }
+}
+
+void savePreferences() {
+  prefs.begin("senseflow", false);  // read-write
+  prefs.putUChar("devid",    myAddress);
+  prefs.putBool ("automode", autoMode);
+  prefs.putUChar("minpct",   minPercent);
+  prefs.putUChar("maxpct",   maxPercent);
+  prefs.end();
+}
+
+// ============================================================
+//  VALIDATE PERCENT VALUE
+//  Valid values = 0 or any value in LEVEL_PCT[SENSOR_COUNT] row
+// ============================================================
+bool isValidPercent(uint8_t pct) {
+  if (pct == 0) return true;  // 0 always valid (empty tank)
+  for (int i = 0; i < SENSOR_COUNT; i++) {
+    if (LEVEL_PCT[SENSOR_COUNT][i] == pct) return true;
+  }
+  return false;
+}
+
+// Return i-th valid percent value for UI dropdowns
+// index 0 = first sensor level, index SENSOR_COUNT = 0 (empty)
+uint8_t getValidPct(int i) {
+  if (i < 0) return 0;
+  if (i >= SENSOR_COUNT) return 0;
+  return LEVEL_PCT[SENSOR_COUNT][i];
+}
+
+// ============================================================
+//  AUTO MODE EVALUATOR
+//  Call every loop tick after sensor debounce + validation.
+//  Only fires from STATE_OPEN or STATE_CLOSED.
+//  Silent in FAULT, LS_ERROR, RECOVERY, OPENING, CLOSING.
+// ============================================================
+void evaluateAutoMode() {
+  if (!autoMode) return;
+  if (sensorError) return;  // don't act on bad sensor data
+
+  // Only act from stable idle states
+  if (valveState != STATE_OPEN && valveState != STATE_CLOSED) return;
+
+  if (valveState == STATE_CLOSED && confirmedLevel <= minPercent) {
+    Serial.print("[AUTO] Level ");
+    Serial.print(confirmedLevel);
+    Serial.print("% <= min ");
+    Serial.print(minPercent);
+    Serial.println("% - opening valve");
+    executeValveCommand('O');
+    return;
+  }
+
+  if (valveState == STATE_OPEN && confirmedLevel >= maxPercent) {
+    Serial.print("[AUTO] Level ");
+    Serial.print(confirmedLevel);
+    Serial.print("% >= max ");
+    Serial.print(maxPercent);
+    Serial.println("% - closing valve");
+    executeValveCommand('C');
+    return;
+  }
+}
+
+
+// ============================================================
+//  ADDRESSABLE LED — water level colour ONLY
+//  Red (empty/0%) → Orange → Yellow → Green (full/100%)
+//  Reflects confirmedLevel regardless of valve state
+// ============================================================
+void updateAddressableLED() {
+  int lvl = confirmedLevel;  // 0-100
+  uint8_t r, g;
+  if (lvl >= 50) {
+    // 50-100%: yellow to green (red decreases, green stays 200)
+    r = (uint8_t)((100 - lvl) * 255 / 50);
+    g = 200;
+  } else {
+    // 0-50%: red to yellow (green increases, red stays 255)
+    r = 255;
+    g = (uint8_t)(lvl * 200 / 50);
+  }
+  rgbLeds[0] = CRGB(r, g, 0);
+  FastLED_min<LED_DATA_PIN>.show();
+}
+
+String stateName(ValveState s) {
+  switch (s) {
+    case STATE_RECOVERY: return "RECOVERY";
+    case STATE_OPENING:  return "OPENING";
+    case STATE_OPEN:     return "OPEN";
+    case STATE_CLOSING:  return "CLOSING";
+    case STATE_CLOSED:   return "CLOSED";
+    case STATE_FAULT:    return "FAULT";
+    case STATE_LS_ERROR: return "LS_ERROR";
+    default:             return "UNKNOWN";
+  }
+}
+
+// ============================================================
+//  LED HELPER (UNCHANGED)
+// ============================================================
+void updateLEDs() {
+  bool fastBlink = (millis() / BLINK_INTERVAL_MS) % 2;
+  bool slowBlink = (millis() / BLINK_INTERVAL_SLOW_MS) % 2;
+
+  switch (valveState) {
+    case STATE_OPEN:
+      digitalWrite(LED_OPEN,  HIGH);
+      digitalWrite(LED_CLOSE, LOW);
+      break;
+    case STATE_CLOSED:
+      digitalWrite(LED_OPEN,  LOW);
+      digitalWrite(LED_CLOSE, HIGH);
+      break;
+    case STATE_OPENING:
+    case STATE_RECOVERY:
+      digitalWrite(LED_OPEN,  fastBlink);
+      digitalWrite(LED_CLOSE, LOW);
+      break;
+    case STATE_CLOSING:
+      digitalWrite(LED_OPEN,  LOW);
+      digitalWrite(LED_CLOSE, fastBlink);
+      break;
+    case STATE_FAULT:
+      if (faultRetrying) {
+        digitalWrite(LED_OPEN,  slowBlink);
+        digitalWrite(LED_CLOSE, HIGH);
+      } else {
+        digitalWrite(LED_OPEN,  fastBlink);
+        digitalWrite(LED_CLOSE, fastBlink);
+      }
+      break;
+    case STATE_LS_ERROR:
+      digitalWrite(LED_OPEN,  slowBlink);
+      digitalWrite(LED_CLOSE, slowBlink);
+      break;
+  }
+}
+
+// ============================================================
+//  RELAY HELPER (UNCHANGED)
+// ============================================================
+void setRelays(bool fwd, bool rev) {
+  if (fwd && rev) {
+    if (currentRelayFwd || currentRelayRev) {
+      digitalWrite(RELAY_FORWARD, LOW);
+      digitalWrite(RELAY_REVERSE, LOW);
+      currentRelayFwd = false;
+      currentRelayRev = false;
+      Serial.println("[ERROR] Both relays requested - blocking both");
+    }
+    return;
+  }
+  if (fwd != currentRelayFwd || rev != currentRelayRev) {
+    if ((fwd && currentRelayRev) || (rev && currentRelayFwd)) {
+      digitalWrite(RELAY_FORWARD, LOW);
+      digitalWrite(RELAY_REVERSE, LOW);
+      currentRelayFwd = false;
+      currentRelayRev = false;
+      delay(100);
+    }
+    digitalWrite(RELAY_FORWARD, fwd ? HIGH : LOW);
+    digitalWrite(RELAY_REVERSE, rev ? HIGH : LOW);
+    currentRelayFwd = fwd;
+    currentRelayRev = rev;
+  }
+}
+
+// ============================================================
+//  FAULT TIMER (UNCHANGED)
+// ============================================================
+void updateFaultTimer(bool openLS, bool closeLS) {
+  if (openLS || closeLS) {
+    faultTimerActive = false;
+    faultTimerStart  = 0;
+  } else {
+    if (!faultTimerActive) {
+      faultTimerStart  = millis();
+      faultTimerActive = true;
+    }
+  }
+}
+
+bool faultTimerExpired() {
+  return faultTimerActive &&
+         ((millis() - faultTimerStart) >= FAULT_TIMEOUT_MS);
+}
+
+// ============================================================
+//  FAULT STATE HANDLER (UNCHANGED)
+// ============================================================
+void handleFaultState(bool openLS, bool closeLS) {
+  if (openLS && !closeLS) {
+    Serial.println("[FAULT] Open LS - exiting fault - STATE_OPEN");
+    setRelays(false, false);
+    faultRetrying = false; faultRetryCount = 0; faultTimerActive = false;
+    valveState = STATE_OPEN;
+    return;
+  }
+  if (closeLS && !openLS) {
+    Serial.println("[FAULT] Close LS - exiting fault - STATE_CLOSED");
+    setRelays(false, false);
+    faultRetrying = false; faultRetryCount = 0; faultTimerActive = false;
+    valveState = STATE_CLOSED;
+    return;
+  }
+  if (!faultRetrying) {
+    if ((millis() - faultRetryTimerStart) >= FAULT_RETRY_INTERVAL_MS) {
+      faultRetryCount++;
+      faultRetrying = true;
+      faultRetryAttemptStart = millis();
+      faultTimerActive = false;
+      faultTimerStart  = 0;
+      Serial.print("[FAULT] Retry #"); Serial.println(faultRetryCount);
+      setRelays(true, false);
+    }
+  } else {
+    setRelays(true, false);
+    if ((millis() - faultRetryAttemptStart) >= FAULT_TIMEOUT_MS) {
+      Serial.print("[FAULT] Retry #"); Serial.print(faultRetryCount);
+      Serial.println(" failed - waiting");
+      setRelays(false, false);
+      faultRetrying        = false;
+      faultRetryTimerStart = millis();
+    }
+  }
+}
+
+// ============================================================
+//  VALVE COMMAND - shared by serial, buttons, RS485
+// ============================================================
+uint8_t executeValveCommand(char cmd) {
+  if (cmd == 'O' || cmd == 'o') {
+    if      (valveState == STATE_FAULT)    return ACK_FAULT;
+    else if (valveState == STATE_LS_ERROR) return ACK_LS_ERROR;
+    else if (valveState == STATE_RECOVERY) return ACK_RECOVERY;
+    else if (valveState == STATE_OPEN || valveState == STATE_OPENING)
+                                           return ACK_ALREADY;
+    else {
+      valveState = STATE_OPENING;
+      setRelays(true, false);
+      updateLEDs();   // update immediately before RS485 flush blocks loop
+      return ACK_EXECUTED;
+    }
+  }
+  if (cmd == 'C' || cmd == 'c') {
+    if      (valveState == STATE_FAULT)    return ACK_FAULT;
+    else if (valveState == STATE_LS_ERROR) return ACK_LS_ERROR;
+    else if (valveState == STATE_RECOVERY) return ACK_RECOVERY;
+    else if (valveState == STATE_CLOSED || valveState == STATE_CLOSING)
+                                           return ACK_ALREADY;
+    else {
+      valveState = STATE_CLOSING;
+      setRelays(false, true);
+      updateLEDs();   // update immediately before RS485 flush blocks loop
+      return ACK_EXECUTED;
+    }
+  }
+  return ACK_EXECUTED;
+}
+
+// ============================================================
+//  RS485 LOW LEVEL - COMPUTE XOR CHECKSUM
+//  XOR of all bytes from DEVICE_ID through end of PAYLOAD
+// ============================================================
+uint8_t computeChecksum(uint8_t deviceId, uint8_t cmd,
+                        uint8_t payLen, uint8_t *payload) {
+  uint8_t xor_ = deviceId ^ cmd ^ payLen;
+  for (uint8_t i = 0; i < payLen; i++) xor_ ^= payload[i];
+  return xor_;
+}
+
+// ============================================================
+//  RS485 SEND RESPONSE
+//  Frame: [0xBB][DEVICE_ID][CMD][PAYLOAD_LEN][PAYLOAD...][XOR]
+// ============================================================
+void rs485Send(uint8_t cmd, uint8_t *payload, uint8_t payLen) {
+  delay(RS485_RESPONSE_DELAY_MS);   // let bus settle
+
+  uint8_t chk = computeChecksum(myAddress, cmd, payLen, payload);
+
+  rs485.write(SLAVE_HEADER);
+  rs485.write((uint8_t)myAddress);
+  rs485.write(cmd);
+  rs485.write(payLen);
+  for (uint8_t i = 0; i < payLen; i++) rs485.write(payload[i]);
+  rs485.write(chk);
+  rs485.flush();
+
+  rs485ResponseSent++;
+}
+
+// ============================================================
+//  RS485 SEND ERROR
+// ============================================================
+void rs485SendError(uint8_t errCode) {
+  uint8_t payload[1] = { errCode };
+  rs485Send(CMD_ERROR, payload, 1);
+  Serial.print("[RS485] Sent ERROR 0x");
+  Serial.println(errCode, HEX);
+}
+
+// ============================================================
+//  RS485 PROCESS INCOMING FRAME
+//  Frame: [0xAA][DEVICE_ID][CMD][PAYLOAD_LEN][PAYLOAD...][XOR]
+//  Minimum frame = 5 bytes (no payload)
+// ============================================================
+void rs485ProcessIncoming() {
+
+  // Need at least 5 bytes before we start (header+id+cmd+len+chk)
+  if (rs485.available() < 5) return;
+
+  // Read header
+  uint8_t header = rs485.read();
+  if (header != MASTER_HEADER) {
+    // Flush everything - junk on bus
+    while (rs485.available()) rs485.read();
+    return;
+  }
+
+  // Read device ID
+  uint8_t deviceId = rs485.read();
+  if (deviceId != myAddress) {
+    // Not for us - master sends one frame at a time and waits for
+    // response before next frame, so safe to flush entire buffer.
+    // Do NOT attempt a timed partial drain - we don't know payload
+    // length yet and could accidentally consume the next frame.
+    while (rs485.available()) rs485.read();
+    rs485MsgIgnored++;
+    return;
+  }
+
+  // Read cmd and payload length
+  // Wait up to 20ms for these bytes (9600 baud = ~1ms per byte)
+  unsigned long wait = millis();
+  while (rs485.available() < 2 && millis() - wait < 20);
+  if (rs485.available() < 2) {
+    while (rs485.available()) rs485.read();
+    return;
+  }
+
+  uint8_t cmd     = rs485.read();
+  uint8_t payLen  = rs485.read();
+
+  // Sanity check payload length - max 8 bytes
+  if (payLen > 8) {
+    while (rs485.available()) rs485.read();
+    rs485SendError(ERR_BAD_PAYLEN);
+    return;
+  }
+
+  // Wait for payload + checksum byte
+  uint8_t totalRemaining = payLen + 1;
+  wait = millis();
+  while ((uint8_t)rs485.available() < totalRemaining && millis() - wait < 30);
+
+  if ((uint8_t)rs485.available() < totalRemaining) {
+    while (rs485.available()) rs485.read();
+    return;
+  }
+
+  // Read payload
+  uint8_t payload[8] = {0};
+  for (uint8_t i = 0; i < payLen; i++) payload[i] = rs485.read();
+
+  // Read checksum
+  uint8_t receivedChk = rs485.read();
+
+  // Flush any leftover
+  while (rs485.available()) rs485.read();
+
+  // Verify checksum
+  uint8_t expectedChk = computeChecksum(deviceId, cmd, payLen, payload);
+  if (receivedChk != expectedChk) {
+    rs485BadChecksum++;
+    Serial.print("[RS485] Bad checksum - got 0x");
+    Serial.print(receivedChk, HEX);
+    Serial.print(" expected 0x");
+    Serial.println(expectedChk, HEX);
+    rs485SendError(ERR_BAD_CHECKSUM);
+    return;
+  }
+
+  // Valid frame for us
+  rs485MsgReceived++;
+  Serial.print("[RS485] CMD 0x");
+  Serial.print(cmd, HEX);
+  Serial.print(" from master (#");
+  Serial.print(rs485MsgReceived);
+  Serial.println(")");
+
+  // ── Handle command ───────────────────────────────────────
+  switch (cmd) {
+
+    // ── PING → respond PONG with capability descriptor ────
+    case CMD_PING: {
+      uint8_t resp[4];
+      resp[0] = CAP_CLASS_VALVE;                          // device class
+      resp[1] = CAP_SENSOR_DIP;                           // sensor type
+      resp[2] = SENSOR_COUNT;                             // sensor count
+      resp[3] = CAP_FLAG_HAS_VALVE |
+                CAP_FLAG_HAS_RELAY |
+                CAP_FLAG_HAS_FAULT;                       // feature flags
+      rs485Send(CMD_PONG, resp, 4);
+      Serial.println("[RS485] PING → PONG sent");
+      break;
+    }
+
+    // ── GET_STATUS → respond with 4 byte status payload ──
+    case CMD_GET_STATUS: {
+      // Byte 0: valve state (enum value 0-6)
+      uint8_t vState = (uint8_t)valveState;
+
+      // Byte 1: sensor bits — one bit per sensor (up to 6)
+      uint8_t sBits = 0;
+      for (int i = 0; i < SENSOR_COUNT && i < 6; i++) {
+        if (levelActive[i]) sBits |= (1 << i);
+      }
+
+      // Byte 2: confirmed level percent
+      uint8_t cPct = (uint8_t)confirmedLevel;
+
+      // Byte 3: flags
+      uint8_t flags = 0;
+      if (sensorError)     flags |= (1 << 0);
+      if (faultRetrying)   flags |= (1 << 1);
+      if (currentRelayFwd) flags |= (1 << 2);
+      if (currentRelayRev) flags |= (1 << 3);
+      if (autoMode)        flags |= (1 << 4);
+
+      uint8_t resp[4] = { vState, sBits, cPct, flags };
+      rs485Send(CMD_STATUS_RESP, resp, 4);
+
+      Serial.print("[RS485] STATUS sent - valve:");
+      Serial.print(stateName(valveState));
+      Serial.print(" level:");
+      Serial.print(confirmedLevel);
+      Serial.print("% sensors:0b");
+      Serial.println(sBits, BIN);
+      break;
+    }
+
+    // ── VALVE_OPEN ────────────────────────────────────────
+    case CMD_VALVE_OPEN: {
+      uint8_t result = executeValveCommand('O');
+      uint8_t resp[1] = { result };
+      rs485Send(CMD_ACK, resp, 1);
+      Serial.print("[RS485] VALVE_OPEN - result 0x");
+      Serial.println(result, HEX);
+      break;
+    }
+
+    // ── VALVE_CLOSE ───────────────────────────────────────
+    case CMD_VALVE_CLOSE: {
+      uint8_t result = executeValveCommand('C');
+      uint8_t resp[1] = { result };
+      rs485Send(CMD_ACK, resp, 1);
+      Serial.print("[RS485] VALVE_CLOSE - result 0x");
+      Serial.println(result, HEX);
+      break;
+    }
+
+    // -- SET_MIN_LEVEL ----------------------------------------
+    case CMD_SET_MIN_LEVEL: {
+      if (payLen < 1) { rs485SendError(ERR_BAD_PAYLEN); break; }
+      uint8_t val = payload[0];
+      if (!isValidPercent(val) || val >= maxPercent) {
+        rs485SendError(ERR_INVALID_VAL);
+        Serial.print("[RS485] SET_MIN_LEVEL invalid: "); Serial.println(val);
+        break;
+      }
+      minPercent = val;
+      pendingSave = true;   // write NVS in loop(), not here
+      uint8_t resp[1] = { ACK_EXECUTED };
+      rs485Send(CMD_ACK, resp, 1);
+      Serial.print("[RS485] SET_MIN_LEVEL = "); Serial.println(minPercent);
+      break;
+    }
+
+    // -- SET_MAX_LEVEL ----------------------------------------
+    case CMD_SET_MAX_LEVEL: {
+      if (payLen < 1) { rs485SendError(ERR_BAD_PAYLEN); break; }
+      uint8_t val = payload[0];
+      if (!isValidPercent(val) || val <= minPercent) {
+        rs485SendError(ERR_INVALID_VAL);
+        Serial.print("[RS485] SET_MAX_LEVEL invalid: "); Serial.println(val);
+        break;
+      }
+      maxPercent = val;
+      pendingSave = true;   // write NVS in loop(), not here
+      uint8_t resp[1] = { ACK_EXECUTED };
+      rs485Send(CMD_ACK, resp, 1);
+      Serial.print("[RS485] SET_MAX_LEVEL = "); Serial.println(maxPercent);
+      break;
+    }
+
+    // -- SET_AUTO_MODE ----------------------------------------
+    case CMD_SET_AUTO_MODE: {
+      if (payLen < 1) { rs485SendError(ERR_BAD_PAYLEN); break; }
+      autoMode = (payload[0] != 0);
+      pendingSave = true;   // write NVS in loop(), not here
+      uint8_t resp[1] = { ACK_EXECUTED };
+      rs485Send(CMD_ACK, resp, 1);
+      Serial.print("[RS485] SET_AUTO_MODE = "); Serial.println(autoMode ? "ON" : "OFF");
+      break;
+    }
+
+    // -- GET_CONFIG -------------------------------------------
+    case CMD_GET_CONFIG: {
+      uint8_t resp[3] = { minPercent, maxPercent, autoMode ? 1u : 0u };
+      rs485Send(CMD_CONFIG_RESP, resp, 3);
+      Serial.print("[RS485] CONFIG sent - min:"); Serial.print(minPercent);
+      Serial.print("% max:"); Serial.print(maxPercent);
+      Serial.print("% auto:"); Serial.println(autoMode ? "ON" : "OFF");
+      break;
+    }
+    // -- Unknown command (MUST be last) --------------------------
+    default: {
+      rs485SendError(ERR_UNKNOWN_CMD);
+      Serial.print("[RS485] Unknown CMD 0x");
+      Serial.println(cmd, HEX);
+      break;
+    }
+  }  // end switch
+}  // end rs485ProcessIncoming
+
+// ============================================================
+//  SERIAL COMMAND HANDLER (UNCHANGED + RS485 stats in S)
+// ============================================================
+void handleCommand(char cmd) {
+  switch (cmd) {
+    case 'O': case 'o': {
+      uint8_t r = executeValveCommand('O');
+      if      (r == ACK_EXECUTED) Serial.println("[CMD] Opening valve...");
+      else if (r == ACK_ALREADY)  Serial.println("[CMD] Already OPEN/OPENING");
+      else if (r == ACK_FAULT)    Serial.println("[CMD] FAULT - send R to reset");
+      else if (r == ACK_LS_ERROR) Serial.println("[CMD] LS_ERROR - check wiring");
+      else if (r == ACK_RECOVERY) Serial.println("[CMD] RECOVERY - wait for open");
+      break;
+    }
+    case 'C': case 'c': {
+      uint8_t r = executeValveCommand('C');
+      if      (r == ACK_EXECUTED) Serial.println("[CMD] Closing valve...");
+      else if (r == ACK_ALREADY)  Serial.println("[CMD] Already CLOSED/CLOSING");
+      else if (r == ACK_FAULT)    Serial.println("[CMD] FAULT - send R to reset");
+      else if (r == ACK_LS_ERROR) Serial.println("[CMD] LS_ERROR - check wiring");
+      else if (r == ACK_RECOVERY) Serial.println("[CMD] RECOVERY - wait for open");
+      break;
+    }
+    case 'S': case 's':
+      Serial.println("-----------------------------");
+      Serial.print  ("  Address       : "); Serial.println(myAddress);
+      Serial.print  ("  State         : "); Serial.println(stateName(valveState));
+      if (valveState == STATE_FAULT) {
+        Serial.print  ("  Fault mode    : ");
+        Serial.println(faultRetrying ? "RETRYING" : "WAITING");
+        Serial.print  ("  Retry count   : "); Serial.println(faultRetryCount);
+        if (!faultRetrying) {
+          unsigned long waitRem = (FAULT_RETRY_INTERVAL_MS -
+                                  (millis() - faultRetryTimerStart)) / 1000;
+          Serial.print("  Next retry in : "); Serial.print(waitRem); Serial.println("s");
+        } else {
+          unsigned long tryRem = (FAULT_TIMEOUT_MS -
+                                  (millis() - faultRetryAttemptStart)) / 1000;
+          Serial.print("  Retry timeout : "); Serial.print(tryRem); Serial.println("s");
+        }
+      }
+      Serial.print  ("  Open  LS      : "); Serial.println(dbOpen.stableValue  ? "HIGH" : "LOW");
+      Serial.print  ("  Close LS      : "); Serial.println(dbClose.stableValue ? "HIGH" : "LOW");
+      Serial.print  ("  Relay FWD     : "); Serial.println(currentRelayFwd ? "ON" : "OFF");
+      Serial.print  ("  Relay REV     : "); Serial.println(currentRelayRev ? "ON" : "OFF");
+      for (int i = 0; i < SENSOR_COUNT; i++) {
+        uint8_t pct = LEVEL_PCT[SENSOR_COUNT][i];
+        Serial.printf("  %3d%% sensor  : ", pct);
+        Serial.print(levelActive[i] ? "WET" : "DRY");
+        if (levelActive[i] && confirmedLevel < pct) Serial.print(" <-- SENSOR ERROR");
+        Serial.println();
+      }
+      Serial.print  ("  Water Level   : "); Serial.print(confirmedLevel);
+      Serial.println(sensorError ? "% (SENSOR ERROR)" : "% (valid)");
+      if (faultTimerActive) {
+        unsigned long elapsed   = (millis() - faultTimerStart) / 1000;
+        unsigned long remaining = (FAULT_TIMEOUT_MS / 1000) - elapsed;
+        Serial.print("  Fault tmr     : "); Serial.print(elapsed);
+        Serial.print("s elapsed, "); Serial.print(remaining); Serial.println("s remaining");
+      } else {
+        Serial.println("  Fault tmr     : not running");
+      }
+      Serial.println("  -- Auto mode --");
+      Serial.print  ("  Auto Mode     : "); Serial.println(autoMode ? "ON" : "OFF");
+      Serial.print  ("  Min Threshold : "); Serial.print(minPercent);  Serial.println("%");
+      Serial.print  ("  Max Threshold : "); Serial.print(maxPercent);  Serial.println("%");
+      Serial.println("  -- RS485 stats --");
+      Serial.print  ("  Received      : "); Serial.println(rs485MsgReceived);
+      Serial.print  ("  Ignored       : "); Serial.println(rs485MsgIgnored);
+      Serial.print  ("  Bad checksum  : "); Serial.println(rs485BadChecksum);
+      Serial.print  ("  Responses sent: "); Serial.println(rs485ResponseSent);
+      Serial.println("-----------------------------");
+      break;
+
+    case 'R': case 'r':
+      if (valveState == STATE_FAULT || valveState == STATE_LS_ERROR) {
+        Serial.println("[CMD] Manual reset - restarting recovery");
+        faultRetrying = false; faultRetryCount = 0; faultTimerActive = false;
+        valveState = STATE_RECOVERY;
+        setRelays(true, false);
+      } else {
+        Serial.println("[CMD] Not in error state");
+      }
+      break;
+
+    default:
+      Serial.println("[CMD] O=open C=close S=status R=reset");
+      break;
+  }
+}
+
+void handleSerial() {
+  while (Serial.available() > 0) {
+    char cmd = Serial.read();
+    if (cmd == '\n' || cmd == '\r') continue;
+    Serial.print("[SERIAL] "); Serial.println(cmd);
+    handleCommand(cmd);
+  }
+}
+
+// ============================================================
+void setup() {
+  Serial.begin(115200);
+
+  // Valve pins
+  pinMode(BTN_FORWARD,   INPUT_PULLUP);
+  pinMode(BTN_REVERSE,   INPUT_PULLUP);
+  pinMode(RELAY_FORWARD, OUTPUT);
+  pinMode(RELAY_REVERSE, OUTPUT);
+  pinMode(FB_FORWARD,    INPUT_PULLDOWN);
+  pinMode(FB_REVERSE,    INPUT_PULLDOWN);
+  pinMode(LED_OPEN,      OUTPUT);
+  pinMode(LED_CLOSE,     OUTPUT);
+
+  // DIP sensor pins — only first SENSOR_COUNT used
+  for (int i = 0; i < SENSOR_COUNT; i++) {
+    pinMode(LEVEL_PINS[i], INPUT_PULLDOWN);
+  }
+
+  // Addressable LED — init, show red at boot (sensors not yet read)
+  FASTLED_MIN_SETUP(LED_DATA_PIN, rgbLeds, 1);
+  FastLED_min<LED_DATA_PIN>.setBrightness(80);
+  rgbLeds[0] = CRGB::Red;  // 0% until first sensor read
+  FastLED_min<LED_DATA_PIN>.show();
+
+  // Safe start
+  digitalWrite(RELAY_FORWARD, LOW);
+  digitalWrite(RELAY_REVERSE, LOW);
+  currentRelayFwd = false;
+  currentRelayRev = false;
+  digitalWrite(LED_OPEN,  LOW);
+  digitalWrite(LED_CLOSE, LOW);
+
+  // RS485
+  rs485.begin(RS485_BAUD, SERIAL_8N1, RS485_RX_PIN, RS485_TX_PIN);
+
+  // Load config from Preferences
+  loadPreferences();
+
+  Serial.println("============================================");
+  Serial.println("  SenseFlow Valve Controller - RS485 Slave");
+  Serial.print  ("  Address : "); Serial.println(myAddress);
+  Serial.println("  Version : " FIRMWARE_VERSION);
+  Serial.println("  Code    : " FIRMWARE_CODE);
+  Serial.print  ("  AutoMode: "); Serial.println(autoMode ? "ON" : "OFF");
+  Serial.print  ("  Min/Max : "); Serial.print(minPercent); Serial.print("% / "); Serial.print(maxPercent); Serial.println("%");
+  Serial.println("  O=open  C=close  S=status  R=reset");
+  Serial.println("============================================");
+
+  // WiFi AP - name ends with device ID
+  WiFi.mode(WIFI_AP_STA);
+  String apName = String(DEVICE_NAME) + "-" + String(myAddress) + AP_SUFFIX;
+  WiFi.softAP(apName.c_str(), AP_PASSWORD);
+  Serial.println("AP: " + apName);
+  Serial.println("IP: " + WiFi.softAPIP().toString());
+
+  // mvsConnect - view only
+  device.setCustomHTML([]() {
+    int level = getWaterLevelPercent();
+
+    String color;
+    if      (valveState == STATE_OPEN)     color = "#27ae60";
+    else if (valveState == STATE_CLOSED)   color = "#e74c3c";
+    else if (valveState == STATE_FAULT)    color = "#e67e22";
+    else if (valveState == STATE_LS_ERROR) color = "#8e44ad";
+    else                                   color = "#3498db";
+
+    String barColor;
+    if      (level >= 75) barColor = "#27ae60";
+    else if (level >= 50) barColor = "#f39c12";
+    else if (level >= 25) barColor = "#e67e22";
+    else                  barColor = "#e74c3c";
+
+    String html = "";
+    // Fetch-based live update — polls /sstatus JSON every 3s, updates DOM in place
+    // Does NOT do full page reload — no conflict with mvsConnect's own setInterval
+    html += "<script>";
+    html += "function sfUpdate(){";
+    html += "  fetch('/sstatus')";
+    html += "  .then(function(r){return r.json();})";
+    html += "  .then(function(d){";
+    html += "    var vc=document.getElementById('sf-valve-color');";
+    html += "    var vs=document.getElementById('sf-valve-state');";
+    html += "    var lv=document.getElementById('sf-level-val');";
+    html += "    var lb=document.getElementById('sf-level-bar');";
+    // sensor dots updated via d.sensors array in sfUpdate
+    html += "    var se=document.getElementById('sf-sensor-err');";
+    html += "    var am=document.getElementById('sf-auto-badge');";
+    html += "    if(vs) vs.textContent=d.state;";
+    html += "    if(vc) vc.style.color=d.stateColor;";
+    html += "    if(lv) lv.textContent=d.level+'%';";
+    html += "    if(lb) lb.style.width=d.level+'%';";
+    html += "    if(d.sensors){for(var i=0;i<d.sensors.length;i++){";
+    html += "      var dot=document.getElementById('sf-d'+i);";
+    html += "      if(dot) dot.style.background=d.sensors[i]?'#27ae60':'#ddd';";
+    html += "    }}";
+    html += "    if(se) se.style.display=d.sensorErr?'block':'none';";
+    html += "    if(am) { am.textContent=d.autoMode?'AUTO ON':'AUTO OFF'; am.style.background=d.autoMode?'#27ae60':'#aaa'; }";
+    html += "    var ab=document.getElementById('sf-auto-btn');";
+    html += "    if(ab){ ab.textContent=d.autoMode?'ON':'OFF'; ab.style.background=d.autoMode?'#27ae60':'#ccc'; }";
+    html += "    var ton=document.getElementById('sf-thresh-on');";
+    html += "    var tof=document.getElementById('sf-thresh-off');";
+    html += "    if(ton) ton.style.display=d.autoMode?'block':'none';";
+    html += "    if(tof) tof.style.display=d.autoMode?'none':'block';";
+    html += "  })";
+    html += "  .catch(function(){});";
+    html += "}";
+    html += "setInterval(sfUpdate,3000); sfUpdate();";
+    html += "</script>";
+    html += "<div style='font-family:sans-serif;max-width:340px;margin:0 auto;'>";
+
+    // Valve state card
+    html += "<div style='background:#fff;border-radius:12px;padding:20px;"
+            "margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,0.1);text-align:center;'>";
+    html += "<div style='font-size:12px;color:#888;margin-bottom:4px;'>VALVE &bull; ID: ";
+    html += String(myAddress) + "</div>";
+    html += "<div id='sf-valve-color' style='font-size:36px;font-weight:bold;color:" + color + ";'>";
+    html += "<span id='sf-valve-state'>" + stateName(valveState) + "</span></div>";
+    if (valveState == STATE_FAULT) {
+      html += "<div style='font-size:12px;color:#e67e22;margin-top:6px;'>";
+      if (faultRetrying) {
+        html += "Retrying #" + String(faultRetryCount);
+      } else {
+        unsigned long waitRem = (FAULT_RETRY_INTERVAL_MS -
+                                 (millis() - faultRetryTimerStart)) / 1000;
+        html += "Next retry in " + String(waitRem) + "s";
+      }
+      html += "</div>";
+    }
+    html += "</div>";
+
+    // Water level card
+    html += "<div style='background:#fff;border-radius:12px;padding:20px;"
+            "box-shadow:0 2px 8px rgba(0,0,0,0.1);text-align:center;'>";
+    html += "<div style='font-size:12px;color:#888;margin-bottom:4px;'>WATER LEVEL</div>";
+    html += "<div style='font-size:36px;font-weight:bold;color:" + barColor + ";'>";
+    html += "<span id='sf-level-val'>" + String(level) + "%</span></div>";
+
+    // Progress bar
+    html += "<div style='background:#ecf0f1;border-radius:8px;height:16px;"
+            "margin:12px 0 8px;overflow:hidden;'>";
+    html += "<div id='sf-level-bar' style='background:" + barColor + ";width:" + String(level) + "%;"
+            "height:16px;border-radius:8px;'></div></div>";
+
+    // Sensor dots — one per sensor, labelled with percent from table
+    html += "<div style='display:flex;justify-content:space-between;font-size:11px;color:#aaa;'>";
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+      html += "<span>" + String(LEVEL_PCT[SENSOR_COUNT][i]) + "%</span>";
+    }
+    html += "</div>";
+    html += "<div style='display:flex;justify-content:space-between;margin-top:4px;'>";
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+      html += "<span id='sf-d" + String(i) + "' style='width:18px;height:18px;border-radius:50%;";
+      html += "display:inline-block;background:";
+      html += (levelActive[i] ? "#27ae60" : "#ddd");
+      html += ";'></span>";
+    }
+    html += "</div>";
+
+    // Sensor error warning
+    // Sensor error div always in DOM, shown/hidden by JS
+    html += "<div id='sf-sensor-err' style='margin-top:10px;padding:7px 10px;background:#fff3e0;"
+            "border-radius:8px;border-left:3px solid #e67e22;text-align:left;display:";
+    html += sensorError ? "block" : "none";
+    html += ";'>";
+    html += "<span style='color:#e67e22;font-size:12px;font-weight:bold;'>&#9888; SENSOR ERROR</span>";
+    html += "<span style='color:#888;font-size:11px;'> &mdash; confirmed: " + String(confirmedLevel) + "%</span></div>";
+
+    html += "</div>";
+
+    // -- Auto Mode card ---------------------------------------
+    html += "<div style='background:#fff;border-radius:12px;padding:16px;"
+            "margin-top:12px;box-shadow:0 2px 8px rgba(0,0,0,0.1);'>";
+    html += "<div style='font-size:12px;color:#888;margin-bottom:10px;font-weight:bold;'>AUTO CONTROL</div>";
+
+    // Toggle row
+    html += "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;'>";
+    html += "<span style='font-size:14px;color:#333;'>Auto Mode</span>";
+    // Toggle button — id=sf-auto-btn so JS can update color+text on mode change
+    html += "<form method='POST' action='/sset' style='margin:0;'>";
+    html += "<input type='hidden' name='automode' value='" + String(autoMode ? "0" : "1") + "'>";
+    html += "<button id='sf-auto-btn' type='submit' style='padding:6px 18px;border-radius:20px;border:none;cursor:pointer;font-size:13px;font-weight:bold;background:";
+    html += autoMode ? "#27ae60" : "#ccc";
+    html += ";color:#fff;'>" + String(autoMode ? "ON" : "OFF") + "</button>";
+    html += "</form></div>";
+
+    // Threshold selectors — always rendered in DOM, shown/hidden by JS
+    // id=sf-thresh-on  → visible when autoMode ON
+    // id=sf-thresh-off → visible when autoMode OFF
+    String dispOn  = autoMode ? "block" : "none";
+    String dispOff = autoMode ? "none"  : "block";
+
+    // Dropdowns (auto ON)
+    html += "<div id='sf-thresh-on' style='display:" + dispOn + ";'>";
+    html += "<div style='display:flex;gap:10px;'>";
+
+    // Min percent selector
+    html += "<form method='POST' action='/sset' style='flex:1;'>";
+    html += "<div style='font-size:11px;color:#888;margin-bottom:4px;'>Open below</div>";
+    html += "<select name='minpct' id='sel-min' onchange='sfHilite(this,\"btn-min\")'"
+            " style='width:100%;padding:6px;border-radius:8px;border:1px solid #ddd;font-size:13px;'>";
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+      uint8_t pv = LEVEL_PCT[SENSOR_COUNT][i];
+      if (pv >= maxPercent) continue;  // only show values strictly less than current max
+      html += "<option value='" + String(pv) + "'";
+      if (pv == minPercent) html += " selected";
+      html += ">" + String(pv) + "%</option>";
+    }
+    html += "</select>";
+    html += "<button id='btn-min' type='submit'"
+            " style='width:100%;margin-top:6px;padding:6px;border-radius:8px;border:none;"
+            "background:#3498db;color:#fff;font-size:12px;cursor:pointer;"
+            "transition:background 0.2s;'>Set Min</button>";
+    html += "</form>";
+
+    // Max percent selector
+    html += "<form method='POST' action='/sset' style='flex:1;'>";
+    html += "<div style='font-size:11px;color:#888;margin-bottom:4px;'>Close above</div>";
+    html += "<select name='maxpct' id='sel-max' onchange='sfHilite(this,\"btn-max\")'"
+            " style='width:100%;padding:6px;border-radius:8px;border:1px solid #ddd;font-size:13px;'>";
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+      uint8_t pv = LEVEL_PCT[SENSOR_COUNT][i];
+      if (pv <= minPercent) continue;  // only show values strictly greater than current min
+      html += "<option value='" + String(pv) + "'";
+      if (pv == maxPercent) html += " selected";
+      html += ">" + String(pv) + "%</option>";
+    }
+    html += "</select>";
+    html += "<button id='btn-max' type='submit'"
+            " style='width:100%;margin-top:6px;padding:6px;border-radius:8px;border:none;"
+            "background:#3498db;color:#fff;font-size:12px;cursor:pointer;"
+            "transition:background 0.2s;'>Set Max</button>";
+    html += "</form>";
+
+    // JS: highlight button orange when select changes
+    html += "<script>function sfHilite(sel,btnId){"
+            "var btn=document.getElementById(btnId);"
+            "if(btn){btn.style.background='#e67e22';btn.textContent='Save!';}}"
+            "</script>";
+
+    html += "</div></div>";
+
+    // Read-only thresholds (auto OFF)
+    html += "<div id='sf-thresh-off' style='display:" + dispOff + ";font-size:12px;color:#aaa;'>";
+    html += "Open below: <b>" + String(minPercent) + "%</b>"
+            " &nbsp; Close above: <b>" + String(maxPercent) + "%</b>";
+    html += "</div>";
+
+    html += "</div>";
+
+    // -- Device Settings card ---------------------------------
+    html += "<div style='background:#fff;border-radius:12px;padding:16px;"
+            "margin-top:12px;box-shadow:0 2px 8px rgba(0,0,0,0.1);'>";
+    html += "<div style='font-size:12px;color:#888;margin-bottom:10px;font-weight:bold;'>DEVICE SETTINGS</div>";
+    html += "<form method='POST' action='/sset'>";
+    html += "<div style='font-size:11px;color:#888;margin-bottom:4px;'>Device ID "
+            "(each slave must have a unique ID)</div>";
+    html += "<select name='devid' style='width:100%;padding:6px;border-radius:8px;border:1px solid #ddd;font-size:13px;margin-bottom:8px;'>";
+    for (int i = 1; i <= 20; i++) {
+      html += "<option value='" + String(i) + "'";
+      if (i == myAddress) html += " selected";
+      html += ">ID " + String(i) + (i == myAddress ? " (current)" : "") + "</option>";
+    }
+    html += "</select>";
+    html += "<div style='font-size:10px;color:#e67e22;margin-bottom:8px;'>"
+            "&#9888; Device will reboot after saving. AP name will change to SenseFlow-Valve-{id}</div>";
+    html += "<button type='submit' style='width:100%;padding:8px;border-radius:8px;"
+            "border:none;background:#e74c3c;color:#fff;font-size:13px;cursor:pointer;font-weight:bold;'>"
+            "Save &amp; Reboot</button>";
+    html += "</form>";
+    // Restart button — separate form, no ID change
+    html += "<form method='POST' action='/sset' style='margin-top:8px;'>";
+    html += "<input type='hidden' name='restart' value='1'>";
+    html += "<button type='submit' style='width:100%;padding:8px;border-radius:8px;"
+            "border:none;background:#7f8c8d;color:#fff;font-size:13px;cursor:pointer;font-weight:bold;'>"
+            "&#x1F504; Restart Device</button>";
+    html += "</form></div>";
+
+    // Footer
+    html += "<div style='text-align:center;font-size:10px;color:#bbb;margin-top:10px;'>";
+    html += "<span id='sf-auto-badge' style='display:inline-block;padding:2px 8px;border-radius:10px;margin-bottom:4px;font-size:10px;font-weight:bold;color:#fff;background:";
+    html += autoMode ? "#27ae60" : "#aaa";
+    html += ";'>" + String(autoMode ? "AUTO ON" : "AUTO OFF") + "</span><br>";
+    html += FIRMWARE_CODE " v" FIRMWARE_VERSION " &bull; live update 3s";
+    html += "</div></div>";
+    return html;
+  });
+
+  device.begin();
+
+  // Register endpoints AFTER device.begin() so onNotFound does not override them
+
+  // /sstatus — JSON status for live DOM update (polled by JS every 3s)
+  device.addEndpoint("/sstatus", [&]() {
+    WebServer* server = device.getServer();
+    String stateColor;
+    if      (valveState == STATE_OPEN)     stateColor = "#27ae60";
+    else if (valveState == STATE_CLOSED)   stateColor = "#e74c3c";
+    else if (valveState == STATE_FAULT)    stateColor = "#e67e22";
+    else if (valveState == STATE_LS_ERROR) stateColor = "#8e44ad";
+    else                                   stateColor = "#3498db";
+    String json = "{";
+    json += "\"state\":\"" + stateName(valveState) + "\",";
+    json += "\"stateColor\":\"" + stateColor + "\",";
+    json += "\"level\":" + String(confirmedLevel) + ",";
+    // Sensor active bits as array for JS
+    json += "\"sensors\":[";
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+      json += levelActive[i] ? "true" : "false";
+      if (i < SENSOR_COUNT - 1) json += ",";
+    }
+    json += "],";
+    json += "\"sensorCount\":" + String(SENSOR_COUNT) + ",";
+    json += "\"sensorErr\":" + String(sensorError ? "true" : "false") + ",";
+    json += "\"autoMode\":" + String(autoMode ? "true" : "false");
+    json += "}";
+    server->send(200, "application/json", json);
+  });
+
+  // Register /sset AFTER device.begin() so onNotFound does not override it
+  // Handle POST /set for UI controls
+  device.addEndpoint("/sset", [&]() {
+    WebServer* server = device.getServer();
+
+    // Auto/min/max — update RAM only, pendingSave writes NVS in loop()
+    if (server->hasArg("automode")) {
+      autoMode = (server->arg("automode").toInt() != 0);
+      pendingSave = true;
+      Serial.print("[UI] autoMode = "); Serial.println(autoMode ? "ON" : "OFF");
+    }
+    if (server->hasArg("minpct")) {
+      int val = server->arg("minpct").toInt();
+      if (!isValidPercent((uint8_t)val)) {
+        server->send(200, "text/html",
+          "<html><head><meta http-equiv='refresh' content='2;url=/'></head>"
+          "<body style='background:#1a252f;color:#e74c3c;font-family:sans-serif;"
+          "text-align:center;padding-top:40px;'>"
+          "<p>&#9888; Invalid value.</p></body></html>");
+        return;
+      }
+      if ((uint8_t)val >= maxPercent) {
+        server->send(200, "text/html",
+          "<html><head><meta http-equiv='refresh' content='2;url=/'></head>"
+          "<body style='background:#1a252f;color:#e74c3c;font-family:sans-serif;"
+          "text-align:center;padding-top:40px;'>"
+          "<p>&#9888; Open below must be less than Close above (" + String(maxPercent) + "%).</p></body></html>");
+        return;
+      }
+      minPercent = (uint8_t)val;
+      pendingSave = true;
+      Serial.print("[UI] minPercent = "); Serial.println(minPercent);
+    }
+    if (server->hasArg("maxpct")) {
+      int val = server->arg("maxpct").toInt();
+      if (!isValidPercent((uint8_t)val)) {
+        server->send(200, "text/html",
+          "<html><head><meta http-equiv='refresh' content='2;url=/'></head>"
+          "<body style='background:#1a252f;color:#e74c3c;font-family:sans-serif;"
+          "text-align:center;padding-top:40px;'>"
+          "<p>&#9888; Invalid value.</p></body></html>");
+        return;
+      }
+      if ((uint8_t)val <= minPercent) {
+        server->send(200, "text/html",
+          "<html><head><meta http-equiv='refresh' content='2;url=/'></head>"
+          "<body style='background:#1a252f;color:#e74c3c;font-family:sans-serif;"
+          "text-align:center;padding-top:40px;'>"
+          "<p>&#9888; Close above must be greater than Open below (" + String(minPercent) + "%).</p></body></html>");
+        return;
+      }
+      maxPercent = (uint8_t)val;
+      pendingSave = true;
+      Serial.print("[UI] maxPercent = "); Serial.println(maxPercent);
+    }
+
+    // Restart — reboot without ID change
+    if (server->hasArg("restart")) {
+      String pg =
+        "<!DOCTYPE html><html><head>"
+        "<meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Restarting</title>"
+        "<style>body{font-family:sans-serif;background:#1a252f;color:#fff;"
+        "display:flex;align-items:center;justify-content:center;"
+        "min-height:100vh;margin:0;text-align:center;padding:20px;}"
+        ".box{max-width:320px;}"
+        ".icon{font-size:48px;margin-bottom:16px;}"
+        ".title{font-size:22px;font-weight:700;margin-bottom:8px;}"
+        ".sub{font-size:13px;color:#95a5a6;line-height:1.5;}"
+        "</style></head><body>"
+        "<div class='box'>"
+        "<div class='icon'>&#x1F504;</div>"
+        "<div class='title'>Restarting...</div>"
+        "<div class='sub'>Device will be back in a few seconds.<br>"
+        "Reconnect to: <b>" + String(DEVICE_NAME) + "-" + String(myAddress) + AP_SUFFIX + "</b></div>"
+        "</div></body></html>";
+      server->send(200, "text/html", pg);
+      pendingReboot    = true;
+      pendingNewAddress = myAddress;  // same ID, just restart
+      return;
+    }
+
+    // Device ID change — send reboot page, reboot happens in loop()
+    if (server->hasArg("devid")) {
+      int val = server->arg("devid").toInt();
+      if (val >= 1 && val <= 20 && val != (int)myAddress) {
+        pendingNewAddress = (uint8_t)val;
+        pendingReboot     = true;
+        Serial.print("[UI] Reboot requested, new ID: "); Serial.println(pendingNewAddress);
+        String newAP = String(DEVICE_NAME) + "-" + String(pendingNewAddress) + AP_SUFFIX;
+        String pg =
+          "<!DOCTYPE html><html><head>"
+          "<meta charset='utf-8'>"
+          "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+          "<title>Rebooting</title>"
+          "<style>"
+          "body{font-family:sans-serif;background:#1a252f;color:#fff;"
+          "display:flex;align-items:center;justify-content:center;"
+          "min-height:100vh;margin:0;text-align:center;padding:20px;}"
+          ".box{max-width:320px;}"
+          ".icon{font-size:48px;margin-bottom:16px;}"
+          ".title{font-size:22px;font-weight:700;margin-bottom:8px;}"
+          ".sub{font-size:13px;color:#95a5a6;margin-bottom:20px;line-height:1.5;}"
+          ".ap{background:#27ae60;border-radius:10px;padding:14px 16px;"
+          "font-size:15px;font-weight:700;margin-bottom:12px;word-break:break-all;}"
+          ".hint{font-size:11px;color:#7f8c8d;}"
+          "</style></head><body>"
+          "<div class='box'>"
+          "<div class='icon'>&#x1F504;</div>"
+          "<div class='title'>Device Rebooting</div>"
+          "<div class='sub'>ID changed to <b>" + String(pendingNewAddress) + "</b>.<br>"
+          "Reconnect to the new WiFi network below:</div>"
+          "<div class='ap'>" + newAP + "</div>"
+          "<div class='hint'>Password: " AP_PASSWORD "</div>"
+          "</div></body></html>";
+        server->send(200, "text/html", pg);
+        return;
+      }
+    }
+
+    // Send 200 with meta-refresh — no redirect, avoids app losing connection
+    // Auto-refresh script on main page will reload UI in 3s anyway
+    server->send(200, "text/html",
+      "<html><head><meta http-equiv='refresh' content='1;url=/'></head>"
+      "<body style='background:#1a252f;color:#fff;font-family:sans-serif;"
+      "text-align:center;padding-top:40px;'>"
+      "<p>Saved. Returning...</p></body></html>");
+  });
+
+
+  if (device.connectToSavedWiFi(10000)) {
+    Serial.println("WiFi: " + WiFi.localIP().toString());
+  } else {
+    Serial.println("No saved WiFi");
+  }
+
+  mvsota.begin(DEVICE_NAME, FIRMWARE_VERSION, FIRMWARE_CODE);
+  mvsota.onStart([]() {
+    Serial.println("[OTA] Starting - relays OFF");
+    setRelays(false, false);
+  });
+
+  // Seed debouncers
+  bool openLS  = digitalRead(FB_FORWARD);
+  bool closeLS = digitalRead(FB_REVERSE);
+
+  dbOpen.lastRaw      = openLS;  dbOpen.stableValue  = openLS;  dbOpen.stableStart  = millis();
+  dbClose.lastRaw     = closeLS; dbClose.stableValue = closeLS; dbClose.stableStart = millis();
+  dbBtnFwd.lastRaw    = true;    dbBtnFwd.stableValue = true;   dbBtnFwd.stableStart = millis();
+  dbBtnRev.lastRaw    = true;    dbBtnRev.stableValue = true;   dbBtnRev.stableStart = millis();
+  for (int i = 0; i < 6; i++) {
+    dbLevel[i].lastRaw = false; dbLevel[i].stableValue = false; dbLevel[i].stableStart = millis();
+  }
+  lastBtnFwd = true;
+  lastBtnRev = true;
+
+  // Boot LS check
+  if (openLS && closeLS) {
+    Serial.println("[BOOT] Both LS HIGH - wiring fault");
+    valveState = STATE_LS_ERROR;
+    return;
+  }
+  updateFaultTimer(openLS, closeLS);
+  if (openLS) {
+    valveState = STATE_OPEN;
+    Serial.println("[BOOT] Open LS - STATE_OPEN");
+  } else if (closeLS) {
+    valveState = STATE_CLOSED;
+    Serial.println("[BOOT] Close LS - STATE_CLOSED");
+  } else {
+    valveState = STATE_RECOVERY;
+    Serial.println("[BOOT] No LS - driving OPEN");
+    setRelays(true, false);
+  }
+
+  Serial.println("App: http://" + WiFi.softAPIP().toString() +
+                 ":" + String(device.getPort()));
+  Serial.println("============================================");
+}
+
+// ============================================================
+//  AUTO EXIT CONFIRMATION FLASH
+//  3 quick alternating flashes on both LEDs — blocking is OK
+//  here because it only runs once on user gesture, not in normal flow
+// ============================================================
+void flashAutoExitConfirm() {
+  for (int i = 0; i < 3; i++) {
+    digitalWrite(LED_OPEN,  HIGH); digitalWrite(LED_CLOSE, LOW);  delay(120);
+    digitalWrite(LED_OPEN,  LOW);  digitalWrite(LED_CLOSE, HIGH); delay(120);
+  }
+  digitalWrite(LED_OPEN,  LOW);
+  digitalWrite(LED_CLOSE, LOW);
+}
+
+// ============================================================
+void loop() {
+  // RS485 first - before WiFi handler can block
+  if (rs485.available() >= 5) rs485ProcessIncoming();
+
+  device.handle();
+  if (!mvsota.isUpdating()) mvsota.handle();
+
+  // -- Deferred NVS save (never block inside HTTP handler) ----
+  if (pendingSave && !pendingReboot) {
+    pendingSave = false;
+    savePreferences();
+    Serial.println("[PREFS] saved");
+  }
+
+  // -- Deferred reboot after ID change ------------------------
+  if (pendingReboot) {
+    myAddress = pendingNewAddress;
+    savePreferences();
+    Serial.print("[PREFS] ID saved, rebooting as "); Serial.println(myAddress);
+    delay(500);
+    ESP.restart();
+  }
+
+  // Raw readings
+  bool rawOpen   = digitalRead(FB_FORWARD);
+  bool rawClose  = digitalRead(FB_REVERSE);
+  bool rawBtnFwd = digitalRead(BTN_FORWARD);
+  bool rawBtnRev = digitalRead(BTN_REVERSE);
+  // Debounce
+  bool openLS  = updateDebounce(dbOpen,   rawOpen,   DEBOUNCE_MS);
+  bool closeLS = updateDebounce(dbClose,  rawClose,  DEBOUNCE_MS);
+  bool btnFwd  = updateDebounce(dbBtnFwd, rawBtnFwd, DEBOUNCE_BTN_MS);
+  bool btnRev  = updateDebounce(dbBtnRev, rawBtnRev, DEBOUNCE_BTN_MS);
+  for (int i = 0; i < SENSOR_COUNT; i++) {
+    levelActive[i] = updateDebounce(dbLevel[i], digitalRead(LEVEL_PINS[i]), DEBOUNCE_LEVEL_MS);
+  }
+
+  validateSensors();
+  updateAddressableLED();  // update RGB LED based on water level
+  evaluateAutoMode();      // auto open/close based on level thresholds
+
+  // Button edge detection
+  bool fwdJustPressed = (btnFwd == LOW && lastBtnFwd == HIGH);
+  bool revJustPressed = (btnRev == LOW && lastBtnRev == HIGH);
+  lastBtnFwd = btnFwd;
+  lastBtnRev = btnRev;
+
+  handleSerial();
+
+  // ── BOTH-BUTTON HOLD: exit auto mode (checked early, before any return) ──
+  // Must be checked here — before state-based returns — so it works
+  // regardless of valve state (FAULT, RECOVERY, OPENING, CLOSING etc.)
+  bool bothPressed = (btnFwd == LOW && btnRev == LOW);
+  if (bothPressed) {
+    if (!bothBtnHolding) {
+      bothBtnHolding   = true;
+      bothBtnHoldStart = millis();
+    }
+    // While holding: override LEDs with fast sync blink on both
+    bool fb = (millis() / BLINK_INTERVAL_MS) % 2;
+    digitalWrite(LED_OPEN,  fb);
+    digitalWrite(LED_CLOSE, fb);
+    // Trigger exit only if currently in auto mode
+    if (autoMode && (millis() - bothBtnHoldStart) >= BOTH_BTN_HOLD_MS) {
+      autoMode       = false;
+      pendingSave    = true;
+      bothBtnHolding = false;
+      Serial.println("[BTN] Both held 3s - EMERGENCY MANUAL OVERRIDE - AUTO MODE OFF");
+      flashAutoExitConfirm();
+    }
+    return;  // consume both-button press, skip all other handling
+  } else {
+    bothBtnHolding = false;  // reset if either released before timeout
+  }
+
+  // Both LS HIGH
+  if (openLS && closeLS) {
+    if (valveState != STATE_LS_ERROR) {
+      Serial.println("[ERROR] Both LS HIGH - wiring fault");
+      valveState = STATE_LS_ERROR;
+      setRelays(false, false);
+    }
+    updateLEDs();
+    return;
+  }
+
+  if (valveState == STATE_LS_ERROR) {
+    Serial.println("[RECOVERY] LS error cleared");
+    valveState = STATE_RECOVERY;
+    setRelays(true, false);
+  }
+
+  if (valveState == STATE_FAULT) {
+    handleFaultState(openLS, closeLS);
+    updateLEDs();
+    return;
+  }
+
+  updateFaultTimer(openLS, closeLS);
+
+  if (faultTimerExpired()) {
+    Serial.println("[FAULT] No LS 3min - VALVE FAULTY");
+    valveState           = STATE_FAULT;
+    faultRetrying        = false;
+    faultRetryCount      = 0;
+    faultRetryTimerStart = millis();
+    setRelays(false, false);
+    updateLEDs();
+    return;
+  }
+
+  if (valveState == STATE_RECOVERY) {
+    if (openLS) { Serial.println("[RECOVERY] OPEN"); setRelays(false, false); valveState = STATE_OPEN; }
+    else          setRelays(true, false);
+    updateLEDs();
+    return;
+  }
+
+  if (valveState == STATE_OPENING) {
+    if (openLS) { Serial.println("[OPENING] OPEN"); setRelays(false, false); valveState = STATE_OPEN; }
+    else          setRelays(true, false);
+    updateLEDs();
+    return;
+  }
+
+  if (valveState == STATE_CLOSING) {
+    if (closeLS) { Serial.println("[CLOSING] CLOSED"); setRelays(false, false); valveState = STATE_CLOSED; }
+    else           setRelays(false, true);
+    updateLEDs();
+    return;
+  }
+
+  // IDLE — relays off, handle LEDs and buttons
+  updateLEDs();
+
+  // ── Single button press: ignored in auto mode ─────────────
+  // In auto mode valve is controlled by threshold logic only.
+  // A button press would immediately be overridden by evaluateAutoMode()
+  // next tick — causing a fight. Block completely.
+  if (autoMode) return;
+
+  // Manual mode only — individual button control
+  if (fwdJustPressed && valveState != STATE_OPEN) {
+    Serial.println("[BTN] OPENING");
+    valveState = STATE_OPENING;
+    setRelays(true, false);
+  }
+  if (revJustPressed && valveState != STATE_CLOSED) {
+    Serial.println("[BTN] CLOSING");
+    valveState = STATE_CLOSING;
+    setRelays(false, true);
+  }
+}
