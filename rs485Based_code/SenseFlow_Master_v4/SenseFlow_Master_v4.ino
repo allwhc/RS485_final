@@ -104,6 +104,7 @@ struct Device {
   uint8_t  stateVal, snsrBits, confirmedPct, statusFlags;
   int      failCount;
   unsigned long lastPollMs, lastSeenMs, totalOk, totalFail;
+  char     name[17];  // friendly name (NVS key: dev<id>n), empty = use ID label
 };
 
 struct PumpConfig {
@@ -115,6 +116,7 @@ struct PumpConfig {
   uint16_t maxRunMin;         // max run time (0=no limit)
   uint8_t  cooldownMin;       // cooldown after max run
   bool     enabled;
+  char     name[17];          // friendly name (NVS key p<i>n), empty = "Pump <i>"
   // Runtime
   bool     running;
   bool     coolingDown;
@@ -138,6 +140,7 @@ struct Tank {
   bool    enabled;
   uint8_t nextOpPump;   // chain operator for pump-decision (with next tank sharing pump)
   uint8_t nextOpValve;  // chain operator for valve-decision (with next tank sharing valve)
+  char    name[17];     // friendly name (NVS key t<i>n), empty = "Tank <i>"
   // Runtime
   bool    faulted;
   uint8_t faultReason;
@@ -199,6 +202,27 @@ const char* snsrName(uint8_t t) {
 }
 const char* modeName(uint8_t m) {
   if (m==MODE_AUTO) return "AUTO"; if (m==MODE_SCHEDULED) return "SCHEDULED"; return "MANUAL";
+}
+
+// Sanitize incoming name: strip control chars, trim, max 16 chars + null
+void sanitizeName(const String &in, char *out) {
+  int n = 0;
+  for (size_t i = 0; i < in.length() && n < 16; i++) {
+    char c = in[i];
+    if ((uint8_t)c < 32 || (uint8_t)c == 127) continue;  // skip control chars
+    out[n++] = c;
+  }
+  out[n] = '\0';
+}
+
+// Escape a name string for JSON output ("\"" and "\\")
+String jsonEscape(const char *s) {
+  String r = "";
+  for (const char *p = s; *p; p++) {
+    if (*p == '"' || *p == '\\') r += '\\';
+    r += *p;
+  }
+  return r;
 }
 
 int findDevice(uint8_t id) {
@@ -297,9 +321,21 @@ void loadDeviceList() {
     d.snsrType=nvsPrefs.getUChar((p+"t").c_str(),0);
     d.snsrCount=nvsPrefs.getUChar((p+"n").c_str(),0);
     d.capFlags=nvsPrefs.getUChar((p+"f").c_str(),0);
+    d.name[0]='\0';
+    if (d.id > 0) {
+      String n = nvsPrefs.getString((String("dev")+String(d.id)+"nm").c_str(), "");
+      sanitizeName(n, d.name);
+    }
     d.active=(d.id>0); d.online=false; d.failCount=0;
     if (d.active) deviceCount++;
   }
+  nvsPrefs.end();
+}
+
+// Save just one device's name keyed by ID (separate from saveDeviceList; called from /msetdevname)
+void saveDeviceName(uint8_t id, const char *name) {
+  nvsPrefs.begin("sfm", false);
+  nvsPrefs.putString((String("dev")+String(id)+"nm").c_str(), name);
   nvsPrefs.end();
 }
 
@@ -317,6 +353,7 @@ void saveRulesConfig() {
     nvsPrefs.putUShort((p+"mr").c_str(), pumps[i].maxRunMin);
     nvsPrefs.putUChar((p+"cd").c_str(), pumps[i].cooldownMin);
     nvsPrefs.putBool((p+"en").c_str(), pumps[i].enabled);
+    nvsPrefs.putString((p+"n").c_str(), pumps[i].name);
   }
   // Groups
   for (int i=0; i<MAX_TANKS; i++) {
@@ -329,6 +366,7 @@ void saveRulesConfig() {
     nvsPrefs.putBool((p+"e").c_str(), tanks[i].enabled);
     nvsPrefs.putUChar((p+"op").c_str(), tanks[i].nextOpPump);
     nvsPrefs.putUChar((p+"ov").c_str(), tanks[i].nextOpValve);
+    nvsPrefs.putString((p+"n").c_str(), tanks[i].name);
   }
   // Schedules
   for (int i=0; i<MAX_SCHEDULES; i++) {
@@ -363,6 +401,10 @@ void loadRulesConfig() {
     pumps[i].maxRunMin=nvsPrefs.getUShort((p+"mr").c_str(),0);
     pumps[i].cooldownMin=nvsPrefs.getUChar((p+"cd").c_str(),0);
     pumps[i].enabled=nvsPrefs.getBool((p+"en").c_str(),false);
+    {
+      String n = nvsPrefs.getString((p+"n").c_str(), "");
+      sanitizeName(n, pumps[i].name);
+    }
     pumps[i].running=false; pumps[i].coolingDown=false; pumps[i].dryRun=false;
   }
   for (int i=0; i<MAX_TANKS; i++) {
@@ -375,6 +417,10 @@ void loadRulesConfig() {
     tanks[i].enabled=nvsPrefs.getBool((p+"e").c_str(),false);
     tanks[i].nextOpPump=nvsPrefs.getUChar((p+"op").c_str(),LOGIC_OR);   // default OR
     tanks[i].nextOpValve=nvsPrefs.getUChar((p+"ov").c_str(),LOGIC_OR);  // default OR
+    {
+      String n = nvsPrefs.getString((p+"n").c_str(), "");
+      sanitizeName(n, tanks[i].name);
+    }
     tanks[i].faulted=false; tanks[i].faultReason=FAULT_NONE;
     tanks[i].needsPump=false;
     tanks[i].clearStreak=0;
@@ -443,7 +489,13 @@ bool pingDevice(uint8_t id, unsigned long timeout) {
   uint8_t p[8]; uint8_t pLen=0;
   if(readResponse(id,p,pLen,timeout)==CMD_PONG && pLen>=4) {
     int idx=findDevice(id);
-    if(idx<0){idx=freeDevSlot();if(idx>=0){memset(&devices[idx],0,sizeof(Device));devices[idx].active=true;devices[idx].id=id;deviceCount++;}}
+    if(idx<0){idx=freeDevSlot();if(idx>=0){memset(&devices[idx],0,sizeof(Device));devices[idx].active=true;devices[idx].id=id;deviceCount++;
+      // Restore saved name if user had previously named this ID
+      nvsPrefs.begin("sfm", true);
+      String n = nvsPrefs.getString((String("dev")+String(id)+"nm").c_str(), "");
+      nvsPrefs.end();
+      sanitizeName(n, devices[idx].name);
+    }}
     if(idx>=0){devices[idx].cls=p[0];devices[idx].snsrType=p[1];devices[idx].snsrCount=p[2];devices[idx].capFlags=p[3];devices[idx].online=true;devices[idx].failCount=0;devices[idx].lastSeenMs=millis();}
     return true;
   }
@@ -1237,7 +1289,8 @@ void setup() {
     j+=",\"pct\":"+String(d.confirmedPct==0xFF?-1:(int)d.confirmedPct)+",\"bits\":"+String(d.snsrBits);
     j+=",\"flags\":"+String(d.statusFlags);
     unsigned long ago=d.lastSeenMs>0?(millis()-d.lastSeenMs)/1000:0;
-    j+=",\"ago\":"+String(ago)+",\"ok\":"+String(d.totalOk)+",\"fail\":"+String(d.totalFail)+"}";
+    j+=",\"ago\":"+String(ago)+",\"ok\":"+String(d.totalOk)+",\"fail\":"+String(d.totalFail);
+    j+=",\"n\":\""+jsonEscape(d.name)+"\"}";
     }
     j+="],\"motor\":"+String(motorRunning?"true":"false")+",\"count\":"+String(deviceCount);
     j+=",\"mode\":"+String(systemMode)+",\"uptime\":"+String(millis()/1000)+"}";
@@ -1310,7 +1363,8 @@ void setup() {
       j+=",\"run\":"+String(p.running?"true":"false")+",\"dry\":"+String(p.dryRun?"true":"false")+",\"cool\":"+String(p.coolingDown?"true":"false");
       uint32_t runSec = p.running ? (millis()-p.runStartMs)/1000UL : 0;
       uint32_t coolSec = p.coolingDown ? (millis()-p.cooldownStartMs)/1000UL : 0;
-      j+=",\"rs\":"+String(runSec)+",\"cs\":"+String(coolSec)+"}";
+      j+=",\"rs\":"+String(runSec)+",\"cs\":"+String(coolSec);
+      j+=",\"n\":\""+jsonEscape(p.name)+"\"}";
     }
     j+="],\"tanks\":[";
     for(int i=0;i<MAX_TANKS;i++){
@@ -1321,7 +1375,8 @@ void setup() {
       j+=",\"op\":"+String(g.nextOpPump);
       j+=",\"ov\":"+String(g.nextOpValve);
       j+=",\"np\":"+String(g.needsPump?"true":"false");
-      j+=",\"fault\":"+String(g.faulted?"true":"false")+",\"fr\":"+String(g.faultReason)+"}";
+      j+=",\"fault\":"+String(g.faulted?"true":"false")+",\"fr\":"+String(g.faultReason);
+      j+=",\"n\":\""+jsonEscape(g.name)+"\"}";
     }
     j+="],\"schedules\":[";
     for(int i=0;i<MAX_SCHEDULES;i++){
@@ -1352,6 +1407,7 @@ void setup() {
     if(srv->hasArg("en"))g.enabled=(srv->arg("en")=="1");
     if(srv->hasArg("op")){int v=srv->arg("op").toInt();if(v>=0&&v<=2)g.nextOpPump=v;}
     if(srv->hasArg("ov")){int v=srv->arg("ov").toInt();if(v>=0&&v<=2)g.nextOpValve=v;}
+    if(srv->hasArg("n"))sanitizeName(srv->arg("n"), g.name);
     g.faulted=false;g.faultReason=FAULT_NONE;
     saveRulesConfig();
     sendJSON(srv,200,"{\"ok\":true}");
@@ -1372,6 +1428,7 @@ void setup() {
     if(srv->hasArg("mr"))p.maxRunMin=srv->arg("mr").toInt();
     if(srv->hasArg("cd"))p.cooldownMin=srv->arg("cd").toInt();
     if(srv->hasArg("en"))p.enabled=(srv->arg("en")=="1");
+    if(srv->hasArg("n"))sanitizeName(srv->arg("n"), p.name);
     saveRulesConfig();
     sendJSON(srv,200,"{\"ok\":true}");
   });
@@ -1407,6 +1464,19 @@ void setup() {
       int idx=srv->arg("idx").toInt();
       if(idx>=0&&idx<MAX_TANKS){tanks[idx].faulted=false;tanks[idx].faultReason=FAULT_NONE;}
     }
+    sendJSON(srv,200,"{\"ok\":true}");
+  });
+
+  // API: set device friendly name (keyed by device ID, persisted in NVS)
+  mvs.addEndpoint("/msetdevname",[&](){
+    WebServer*srv=mvs.getServer();
+    if(!srv->hasArg("id")||!srv->hasArg("n")){sendJSON(srv,400,"{\"error\":\"missing id or n\"}");return;}
+    int id=srv->arg("id").toInt();
+    if(id<1||id>50){sendJSON(srv,400,"{\"error\":\"bad id\"}");return;}
+    int idx=findDevice(id);
+    if(idx<0){sendJSON(srv,404,"{\"error\":\"device not found\"}");return;}
+    sanitizeName(srv->arg("n"), devices[idx].name);
+    saveDeviceName(id, devices[idx].name);
     sendJSON(srv,200,"{\"ok\":true}");
   });
 

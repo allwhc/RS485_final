@@ -118,6 +118,15 @@ select,input[type=number]{padding:6px 10px;border-radius:6px;border:1px solid #4
 .flash-highlight{animation:flashbox 1.5s ease}
 @keyframes flashbox{0%{box-shadow:0 0 0 3px #3b82f6}100%{box-shadow:0 0 0 0 transparent}}
 
+/* Inline-edit name */
+.name-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.name-edit{font-size:18px;font-weight:700;color:#e2e8f0;cursor:text;padding:2px 6px;border-radius:4px;border:1px solid transparent;min-width:60px;max-width:240px;display:inline-block;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name-edit:hover{background:#0f172a;border-color:#334155}
+.name-edit:focus{background:#0f172a;border-color:#3b82f6;outline:none;overflow:visible;text-overflow:clip}
+.name-edit.empty{color:#64748b;font-weight:500;font-style:italic}
+.name-id-tag{display:inline-block;padding:1px 6px;background:#334155;color:#cbd5e1;font-size:10px;font-weight:600;border-radius:3px;letter-spacing:0.3px}
+.name-sub{font-size:10px;color:#64748b;margin-top:2px}
+
 /* Dashboard grid */
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .dash-grid .dev{margin:0;transition:transform 0.2s,box-shadow 0.2s;padding-bottom:32px}
@@ -255,12 +264,11 @@ if(tab==1 && cfgRendered)updateRulesLive();
 
 function updateRulesLive(){
 if(!R||!D)return;
-// Match each card by its <b>Tank N</b> label
-var cards=document.querySelectorAll('#page1 .dev');
+// Match cards via data-tank-idx attribute (stable across name changes)
+var cards=document.querySelectorAll('#page1 .dev[data-tank-idx]');
 cards.forEach(function(card){
-  var lbl=card.querySelector('b');if(!lbl)return;
-  var m=/Tank (\d+)/.exec(lbl.textContent);if(!m)return;
-  var i=parseInt(m[1]);var g=R.tanks[i];if(!g)return;
+  var i=parseInt(card.dataset.tankIdx);if(isNaN(i))return;
+  var g=R.tanks[i];if(!g)return;
   var sdev=null;if(D.devices)D.devices.forEach(function(dv){if(dv.id==g.s)sdev=dv;});
   var rawPct=sdev?sdev.pct:255;
   var isErr=(rawPct===254);
@@ -298,10 +306,12 @@ var sortedDevs=D.devices.slice().sort(function(a,b){
 });
 h+='<div class="dash-grid" id="devGrid">';
 sortedDevs.forEach(function(v){
-h+='<div class="dev" draggable="true" data-id="'+v.id+'"><span class="drag-handle">⋮⋮</span><div style="display:flex;justify-content:space-between;align-items:center">';
-h+='<div><b>ID '+v.id+'</b> <span class="badge '+(v.cls==1?'b-vlv':v.cls==3?'b-mtr':'b-snr')+'">'+(CLS[v.cls]||'?')+'</span>';
+h+='<div class="dev" draggable="true" data-id="'+v.id+'"><span class="drag-handle">⋮⋮</span><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">';
+h+='<div class="name-line" style="flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:2px">';
+h+=nameEditHTML('dev', v.id, v.n||'', 'ID '+v.id);
+h+='<div class="name-sub"><span class="name-id-tag">ID '+v.id+'</span> <span class="badge '+(v.cls==1?'b-vlv':v.cls==3?'b-mtr':'b-snr')+'">'+(CLS[v.cls]||'?')+'</span>';
 if(v.snsrType>0)h+=' <span class="badge b-snr">'+(v.snsrType==1?'DIP×'+v.snsrCount:'US')+'</span>';
-h+='</div>';
+h+='</div></div>';
 h+='<span class="badge '+(v.online?'b-on':'b-off')+'">'+(v.online?'ONLINE':'OFFLINE')+'</span></div>';
 
 if(v.online){
@@ -491,11 +501,17 @@ var dipCount=(sdev&&sdev.snsrType==1&&sdev.snsrCount>=1&&sdev.snsrCount<=6)?sdev
 var dipLevels=dipCount?DIP_PCT[dipCount]:null;
 var thresholds=dipLevels?[0].concat(dipLevels):null;
 // Card header
-h+='<div class="dev"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>Tank '+i+'</b>';
+h+='<div class="dev" data-tank-idx="'+i+'"><div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap">';
+h+='<div class="name-line" style="flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:2px">';
+h+=nameEditHTML('tank', i, g.n||'', 'Tank '+i);
+h+='<div class="name-sub"><span class="name-id-tag">Tank #'+i+'</span>';
+if(g.p<255)h+=' → Pump '+g.p;
+h+='</div></div>';
+h+='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
 h+=(g.en?'<span class="badge b-on">ON</span>':'<span class="badge b-off">OFF</span>');
 h+='<span class="vote-badge '+(g.np?'vote-yes':'vote-no')+'">'+(g.np?'VOTING YES':'voting no')+'</span>';
 if(g.fault)h+='<span class="badge" style="background:'+(g.fr==6?'#a855f7':'#f59e0b')+';color:#fff">FAULT: '+FAULTS[g.fr]+'</span><button class="btn bgy" onclick="resetFault('+i+')">Reset</button>';
-h+='</div>';
+h+='</div></div>';
 // Body: tank | form
 h+='<div class="rules-card">';
 //   Tank column
@@ -520,15 +536,15 @@ h+='</div>';
 h+='<div class="rules-form">';
 h+='<div class="form-row"><span class="form-label">Sensor</span><select id="gs'+i+'" onchange="R.tanks['+i+'].s=parseInt(this.value)||0;cfgRendered=false;renderRules();cfgRendered=true">';
 h+='<option value="0"'+(g.s==0?' selected':'')+'>None</option>';
-if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0)h+='<option value="'+dv.id+'"'+(dv.id==g.s?' selected':'')+'>ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)</option>';});
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0){var lbl=dv.n?(dv.n+' · ID:'+dv.id):('ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)');h+='<option value="'+dv.id+'"'+(dv.id==g.s?' selected':'')+'>'+lbl+'</option>';}});
 h+='</select></div>';
 h+='<div class="form-row"><span class="form-label">Valve</span><select id="gv'+i+'">';
 h+='<option value="0"'+(g.v==0?' selected':'')+'>None</option>';
-if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==1)h+='<option value="'+dv.id+'"'+(dv.id==g.v?' selected':'')+'>ID:'+dv.id+' Valve</option>';});
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==1){var lbl=dv.n?(dv.n+' · ID:'+dv.id):('ID:'+dv.id+' Valve');h+='<option value="'+dv.id+'"'+(dv.id==g.v?' selected':'')+'>'+lbl+'</option>';}});
 h+='</select></div>';
 h+='<div class="form-row"><span class="form-label">Pump</span><select id="gp'+i+'">';
 h+='<option value="255"'+(g.p==255?' selected':'')+'>None</option>';
-for(var j=0;j<R.pumps.length;j++){if(R.pumps[j].id)h+='<option value="'+j+'"'+(g.p==j?' selected':'')+'>Pump '+j+' (ID:'+R.pumps[j].id+')</option>';}
+for(var j=0;j<R.pumps.length;j++){if(R.pumps[j].id){var pl=R.pumps[j].n?(R.pumps[j].n+' · Pump #'+j):('Pump '+j+' (ID:'+R.pumps[j].id+')');h+='<option value="'+j+'"'+(g.p==j?' selected':'')+'>'+pl+'</option>';}}
 h+='</select></div>';
 // LOW threshold
 h+='<div class="form-row"><span class="form-label" style="color:#ef4444">Low &le;</span>';
@@ -558,13 +574,13 @@ if(activeArr&&g.v){for(var k=activePos+1;k<activeArr.length;k++){var ng=R.tanks[
 if(hasNextPump||hasNextValve){
   h+='<div style="border-top:1px solid #334155;margin-top:8px;padding-top:6px;text-align:center;font-size:11px;color:#94a3b8;display:flex;gap:14px;flex-wrap:wrap;justify-content:center">';
   if(hasNextPump){var op=(typeof g.op==='undefined')?2:g.op;
-    h+='<span>Chain pump on Pump '+g.p+': ';
+    h+='<span>Chain pump on '+pumpLabel(g.p)+': ';
     h+='<select id="gop'+i+'" onchange="saveTankOpPump('+i+')" style="padding:2px 6px;font-size:11px">';
     h+='<option value="2"'+(op==2?' selected':'')+'>OR</option>';
     h+='<option value="1"'+(op==1?' selected':'')+'>AND</option>';
     h+='</select></span>';}
   if(hasNextValve){var ov=(typeof g.ov==='undefined')?2:g.ov;
-    h+='<span>Chain valve ID:'+g.v+': ';
+    h+='<span>Chain valve '+devLabel(g.v)+': ';
     h+='<select id="gov'+i+'" onchange="saveTankOpValve('+i+')" style="padding:2px 6px;font-size:11px">';
     h+='<option value="2"'+(ov==2?' selected':'')+'>OR</option>';
     h+='<option value="1"'+(ov==1?' selected':'')+'>AND</option>';
@@ -588,7 +604,8 @@ if(R.tanks[i]){R.tanks[i]._pending=true;
 }
 cfgRendered=false;renderRules();cfgRendered=true;
 setTimeout(function(){
-  document.querySelectorAll('#page1 .dev').forEach(function(c){if(c.querySelector('b')&&c.querySelector('b').textContent=='Tank '+i){c.classList.add('flash-highlight');c.scrollIntoView({behavior:'smooth',block:'center'});}});
+  var card=document.querySelector('#page1 .dev[data-tank-idx="'+i+'"]');
+  if(card){card.classList.add('flash-highlight');card.scrollIntoView({behavior:'smooth',block:'center'});}
 },50);
 }
 
@@ -596,19 +613,28 @@ function renderPumps(){
 if(!R)return;var h='';
 h+='<div class="section">PUMP CONFIGURATION</div>';
 for(var i=0;i<R.pumps.length;i++){var p=R.pumps[i];
-h+='<div class="dev"><b>Pump '+i+'</b>'+(p.en?' <span class="badge b-on">ON</span>':' <span class="badge b-off">OFF</span>');
-if(p.run)h+=' <span class="badge" style="background:#16a34a;color:#fff">RUNNING</span>';
-if(p.dry)h+=' <span class="badge" style="background:#f59e0b;color:#000">DRY RUN</span>';
-if(p.cool)h+=' <span class="badge" style="background:#3b82f6;color:#fff">COOLDOWN</span>';
+h+='<div class="dev" data-pump-idx="'+i+'"><div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap">';
+h+='<div class="name-line" style="flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:2px">';
+h+=nameEditHTML('pump', i, p.n||'', 'Pump '+i);
+h+='<div class="name-sub"><span class="name-id-tag">Pump #'+i+'</span>';
+if(p.id==255) h+=' · Local GPIO';
+else if(p.id) h+=' · Motor ID:'+p.id;
+h+='</div></div>';
+h+='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
+h+=(p.en?'<span class="badge b-on">ON</span>':'<span class="badge b-off">OFF</span>');
+if(p.run)h+='<span class="badge" style="background:#16a34a;color:#fff">RUNNING</span>';
+if(p.dry)h+='<span class="badge" style="background:#f59e0b;color:#000">DRY RUN</span>';
+if(p.cool)h+='<span class="badge" style="background:#3b82f6;color:#fff">COOLDOWN</span>';
+h+='</div></div>';
 h+='<div id="pTimer'+i+'" style="font-size:12px;color:#94a3b8;margin:4px 0;font-family:monospace"></div>';
 h+='<div class="form-row"><span class="form-label">Motor ID</span><select id="pid'+i+'">';
 h+='<option value="0">None</option>';
-if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==3)h+='<option value="'+dv.id+'"'+(dv.id==p.id?' selected':'')+'>ID:'+dv.id+' Motor</option>';});
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.cls==3){var lbl=dv.n?(dv.n+' · ID:'+dv.id):('ID:'+dv.id+' Motor');h+='<option value="'+dv.id+'"'+(dv.id==p.id?' selected':'')+'>'+lbl+'</option>';}});
 h+='<option value="255"'+(p.id==255?' selected':'')+'>Local GPIO</option>';
 h+='</select></div>';
 h+='<div class="form-row"><span class="form-label">Ground Sensor</span><select id="pgs'+i+'">';
 h+='<option value="0"'+(p.gs==0?' selected':'')+'>None</option>';
-if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0)h+='<option value="'+dv.id+'"'+(dv.id==p.gs?' selected':'')+'>ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)</option>';});
+if(D&&D.devices)D.devices.forEach(function(dv){if(dv.snsrType>0){var lbl=dv.n?(dv.n+' · ID:'+dv.id):('ID:'+dv.id+' '+(CLS[dv.cls]||'?')+' ('+dv.snsrCount+'snr)');h+='<option value="'+dv.id+'"'+(dv.id==p.gs?' selected':'')+'>'+lbl+'</option>';}});
 h+='</select>';
 h+='<span class="form-label">Min Level</span><input type="number" id="pgl'+i+'" value="'+p.gl+'" min="0" max="100" style="width:60px">%</div>';
 h+='<div class="form-row"><span class="form-label">Min Valves</span><input type="number" id="pmv'+i+'" value="'+p.mv+'" min="1" max="10" style="width:50px">';
@@ -675,8 +701,7 @@ updTankLine(i);
 
 function updTankLine(i){
 var lo=parseInt(gv('glo'+i))||0,hi=parseInt(gv('ghi'+i))||100;
-var card=null;
-document.querySelectorAll('#page1 .dev').forEach(function(c){var b=c.querySelector('b');if(b&&b.textContent=='Tank '+i)card=c;});
+var card=document.querySelector('#page1 .dev[data-tank-idx="'+i+'"]');
 if(!card)return;
 var loLine=card.querySelector('.rules-tank-line.lo'),hiLine=card.querySelector('.rules-tank-line.hi');
 var band=card.querySelector('.rules-tank-band');
@@ -743,6 +768,60 @@ function resetFault(i){api('/mresetfault?idx='+i).then(()=>{setTimeout(up,500)})
 
 function gv(id){var e=document.getElementById(id);return e?e.value:0;}
 function gc(id){var e=document.getElementById(id);return e?e.checked:false;}
+
+// Friendly-name lookup helpers (fall back to ID-based label if no name set)
+function devLabel(devId){
+  if(!D||!D.devices) return 'ID:'+devId;
+  for(var i=0;i<D.devices.length;i++){var dv=D.devices[i];if(dv.id==devId){
+    return dv.n? (dv.n+' (ID:'+devId+')') : ('ID:'+devId+' '+(CLS[dv.cls]||'?'));
+  }}
+  return 'ID:'+devId;
+}
+function pumpLabel(pumpIdx){
+  if(!R||!R.pumps||!R.pumps[pumpIdx]) return 'Pump '+pumpIdx;
+  var p=R.pumps[pumpIdx];
+  return p.n? (p.n+' (Pump #'+pumpIdx+')') : ('Pump '+pumpIdx+(p.id?' (ID:'+p.id+')':''));
+}
+
+// Inline-edit name. kind: 'tank'|'pump'|'dev'  key: tank index, pump index, or device id
+// fallback: text shown when name empty (e.g. 'Tank 0', 'Pump 0', 'ID 2')
+function nameEditHTML(kind, key, currentName, fallback){
+  var safeName = (currentName||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  var safeFb = (fallback||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  var isEmpty = !currentName;
+  return '<span class="name-edit'+(isEmpty?' empty':'')+'" contenteditable="true" spellcheck="false" data-kind="'+kind+'" data-key="'+key+'" data-fb="'+safeFb+'" '+
+    'onfocus="nameEditFocus(this)" onblur="nameEditBlur(this)" onkeydown="nameEditKey(event,this)">'+
+    (isEmpty?safeFb:safeName)+'</span>';
+}
+function nameEditFocus(el){
+  if(el.classList.contains('empty')){ el.textContent=''; el.classList.remove('empty'); }
+  // Select all on focus
+  var r=document.createRange();r.selectNodeContents(el);
+  var s=window.getSelection();s.removeAllRanges();s.addRange(r);
+}
+function nameEditKey(e,el){
+  if(e.key==='Enter'){e.preventDefault();el.blur();return;}
+  if(e.key==='Escape'){e.preventDefault();el.blur();return;}
+  // Limit to 16 chars
+  if(el.textContent.length>=16 && e.key.length===1 && !e.ctrlKey && !e.metaKey){e.preventDefault();}
+}
+function nameEditBlur(el){
+  var kind=el.dataset.kind, key=el.dataset.key, fb=el.dataset.fb;
+  var name=(el.textContent||'').trim().slice(0,16);
+  // Repaint placeholder if empty
+  if(!name){ el.textContent=fb; el.classList.add('empty'); }
+  else      { el.textContent=name; el.classList.remove('empty'); }
+  // Push to master
+  var url=null;
+  if(kind==='tank') url='/msettank?idx='+encodeURIComponent(key)+'&n='+encodeURIComponent(name);
+  else if(kind==='pump') url='/msetpump?idx='+encodeURIComponent(key)+'&n='+encodeURIComponent(name);
+  else if(kind==='dev')  url='/msetdevname?id='+encodeURIComponent(key)+'&n='+encodeURIComponent(name);
+  if(url){ api(url).then(function(){ /* update in-memory cache so re-renders show new name */
+    if(kind==='tank' && R&&R.tanks&&R.tanks[key]) R.tanks[key].n=name;
+    else if(kind==='pump' && R&&R.pumps&&R.pumps[key]) R.pumps[key].n=name;
+    else if(kind==='dev' && D&&D.devices){ for(var i=0;i<D.devices.length;i++){if(D.devices[i].id==key){D.devices[i].n=name;break;}} }
+  }).catch(function(){}); }
+}
 
 window.onload=function(){var s=localStorage.getItem('sf_host');var n=localStorage.getItem('sf_name');
 if(s){base=s;devName=n||'Connected';showConnected();up();setInterval(up,3000);}};
