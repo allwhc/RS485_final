@@ -19,6 +19,13 @@
 #define MY_ADDRESS_DEFAULT  2
 #define SENSOR_COUNT        4     // 1-6
 
+// ── JOIN mode (Phase A) ──────────────────────────────────────
+// Slave enters JOIN mode when NVS has no valid ID, OR when GPIO0 is held >=5s.
+// In JOIN mode the slave does NOT respond to normal poll IDs.
+// (Discovery / assign-ID protocol added in A2.)
+#define JOIN_BUTTON_PIN     0        // GPIO0 = BOOT button on standard ESP32 dev boards
+#define JOIN_HOLD_MS        5000UL   // long-press time
+
 // ── Pins ─────────────────────────────────────────────────────
 #define RS485_RX_PIN   16
 #define RS485_TX_PIN   17
@@ -83,6 +90,51 @@ uint8_t  sensorBits = 0;
 unsigned long rs485MsgReceived = 0;
 unsigned long rs485MsgIgnored = 0;
 unsigned long rs485ResponseSent = 0;
+
+// ── JOIN mode state ──────────────────────────────────────────
+bool joinMode = false;                  // true = slave has no assigned ID, awaiting discovery
+unsigned long joinBtnPressStart = 0;    // millis() when GPIO0 became LOW (0 = not pressed)
+bool joinBtnWasPressed = false;
+unsigned long joinModeBlinkLast = 0;
+bool joinModeBlinkState = false;
+
+void enterJoinMode() {
+  Serial.println("\n[JOIN] Clearing NVS ID, entering JOIN mode...");
+  prefs.begin("sfSlave", false);
+  prefs.remove("devid");
+  prefs.end();
+  delay(300);
+  ESP.restart();
+}
+
+// GPIO0 long-press detector. Call once per loop.
+void handleJoinButton() {
+  bool pressed = (digitalRead(JOIN_BUTTON_PIN) == LOW);  // active LOW (INPUT_PULLUP)
+  unsigned long now = millis();
+
+  if (pressed && !joinBtnWasPressed) {
+    joinBtnPressStart = now;
+    joinBtnWasPressed = true;
+  } else if (!pressed && joinBtnWasPressed) {
+    if (joinBtnPressStart > 0 && (now - joinBtnPressStart) < JOIN_HOLD_MS) {
+      Serial.printf("[JOIN] Button released early at %lums — aborted\n", now - joinBtnPressStart);
+    }
+    joinBtnWasPressed = false;
+    joinBtnPressStart = 0;
+  } else if (pressed && joinBtnWasPressed) {
+    unsigned long held = now - joinBtnPressStart;
+    // Periodic serial feedback every second past 2s mark
+    static unsigned long lastTick = 0;
+    if (held >= 2000 && held - lastTick >= 1000) {
+      lastTick = held;
+      Serial.printf("[JOIN] Button held %lums (release for abort, %lums to trigger)\n", held, JOIN_HOLD_MS);
+    }
+    if (held >= JOIN_HOLD_MS) {
+      Serial.println("[JOIN] Long-press confirmed — resetting to JOIN mode");
+      enterJoinMode();   // does not return
+    }
+  }
+}
 
 // ── Debounce function ────────────────────────────────────────
 bool updateDebounce(Debounce &db, bool raw, unsigned long ms) {
@@ -176,6 +228,15 @@ void rs485ProcessIncoming() {
   if (rs485.available() < 1) return;
 
   uint8_t deviceId = rs485.read();
+
+  // JOIN mode: ignore all normal addressed traffic. Discovery handler comes in A2.
+  if (joinMode) {
+    delay(5);
+    while (rs485.available()) rs485.read();
+    rs485MsgIgnored++;
+    return;
+  }
+
   if (deviceId != myAddress) {
     delay(5);
     while (rs485.available()) rs485.read();
@@ -261,7 +322,11 @@ void handleSerial() {
     return;
   }
   if (lower == "reboot") { delay(500); ESP.restart(); }
-  Serial.println("Commands: id <n>, status, reboot");
+  if (lower == "join") {
+    // Test command: force enter JOIN mode (same effect as 5s button hold)
+    enterJoinMode();  // does not return
+  }
+  Serial.println("Commands: id <n>, status, reboot, join");
 }
 
 // ── Setup ────────────────────────────────────────────────────
@@ -269,11 +334,17 @@ void setup() {
   Serial.begin(115200);
   delay(500);
 
-  // Load saved ID
+  // GPIO0 reset button
+  pinMode(JOIN_BUTTON_PIN, INPUT_PULLUP);
+
+  // Load saved ID. Sentinel 0 = unassigned → enter JOIN mode.
   prefs.begin("sfSlave", true);
-  myAddress = prefs.getUChar("devid", MY_ADDRESS_DEFAULT);
+  myAddress = prefs.getUChar("devid", 0);  // 0 means not assigned
   prefs.end();
-  if (myAddress < 1 || myAddress > 50) myAddress = MY_ADDRESS_DEFAULT;
+  if (myAddress < 1 || myAddress > 50) {
+    joinMode = true;
+    myAddress = 0;
+  }
 
   // RS485 DE/RE
   pinMode(RS485_DIR_PIN, OUTPUT);
@@ -286,15 +357,33 @@ void setup() {
 
   Serial.println("\n========================================");
   Serial.println("  RS485 DE/RE Sensor Slave");
-  Serial.printf("  ID: %d  Sensors: DIP x%d\n", myAddress, SENSOR_COUNT);
+  if (joinMode) {
+    Serial.println("  *** JOIN MODE (no ID assigned) ***");
+    Serial.printf("  Sensors: DIP x%d\n", SENSOR_COUNT);
+    Serial.println("  Awaiting discovery (Phase A2 not yet active)");
+  } else {
+    Serial.printf("  ID: %d  Sensors: DIP x%d\n", myAddress, SENSOR_COUNT);
+  }
   Serial.println("  DIR: GPIO25  (DE+RE)");
+  Serial.println("  Reset to JOIN: hold GPIO0 (BOOT) for 5s");
   Serial.println("========================================\n");
 }
 
 // ── Loop ─────────────────────────────────────────────────────
 void loop() {
+  handleJoinButton();
   if (rs485.available() >= 5) rs485ProcessIncoming();
   readDIPSensors();
   validateSensors();
   handleSerial();
+
+  // In JOIN mode, print heartbeat once every 5s so user sees the slave is alive but unassigned.
+  // (Real LED blink pattern comes in A2 when CMD_DISCOVER is added.)
+  if (joinMode) {
+    static unsigned long lastBeat = 0;
+    if (millis() - lastBeat >= 5000) {
+      lastBeat = millis();
+      Serial.println("[JOIN] Awaiting discovery (hold GPIO0 5s to confirm)");
+    }
+  }
 }
