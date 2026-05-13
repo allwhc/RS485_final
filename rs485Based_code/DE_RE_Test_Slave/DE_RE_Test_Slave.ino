@@ -14,6 +14,7 @@
 
 #include <HardwareSerial.h>
 #include <Preferences.h>
+#include <esp_mac.h>     // for esp_efuse_mac_get_default() — needed for JOIN-mode MAC reply
 
 // ── CONFIG — CHANGE THESE ────────────────────────────────────
 #define MY_ADDRESS_DEFAULT  2
@@ -44,6 +45,11 @@ const uint8_t DIP_PINS[6] = {32, 33, 14, 27, 34, 35};
 #define CMD_VALVE_OPEN  0x20
 #define CMD_VALVE_CLOSE 0x21
 #define CMD_ERROR      0xFF
+
+// Phase A2 — JOIN mode discovery protocol
+#define BCAST_ID         0xFE  // reserved broadcast address (never a real slave ID)
+#define CMD_DISCOVER     0x40  // master → JOIN-mode slaves (empty payload)
+#define CMD_DISCOVER_RESP 0x44 // slave → master (payload: MAC[6]+cls+snsrType+snsrCount+capFlags = 10B)
 
 #define ERR_NOT_SUPPORTED 0x05
 #define ERR_BAD_CHECKSUM  0x01
@@ -194,10 +200,12 @@ uint8_t computeChecksum(uint8_t id, uint8_t cmd, uint8_t len, uint8_t *pay) {
 
 void rs485Send(uint8_t cmd, uint8_t *payload, uint8_t payLen) {
   delay(2);  // Small gap before responding
-  uint8_t chk = computeChecksum(myAddress, cmd, payLen, payload);
+  // In JOIN mode use broadcast sender ID so master knows it's an unassigned reply
+  uint8_t senderId = joinMode ? BCAST_ID : myAddress;
+  uint8_t chk = computeChecksum(senderId, cmd, payLen, payload);
   rs485SetTX();
   rs485.write(SLAVE_HEADER);
-  rs485.write(myAddress);
+  rs485.write(senderId);
   rs485.write(cmd);
   rs485.write(payLen);
   for (uint8_t i = 0; i < payLen; i++) rs485.write(payload[i]);
@@ -229,15 +237,16 @@ void rs485ProcessIncoming() {
 
   uint8_t deviceId = rs485.read();
 
-  // JOIN mode: ignore all normal addressed traffic. Discovery handler comes in A2.
+  // JOIN mode: only respond to broadcast discovery, ignore all other addresses.
   if (joinMode) {
-    delay(5);
-    while (rs485.available()) rs485.read();
-    rs485MsgIgnored++;
-    return;
-  }
-
-  if (deviceId != myAddress) {
+    if (deviceId != BCAST_ID) {
+      delay(5);
+      while (rs485.available()) rs485.read();
+      rs485MsgIgnored++;
+      return;
+    }
+    // Broadcast frame in JOIN mode — fall through to parse cmd
+  } else if (deviceId != myAddress) {
     delay(5);
     while (rs485.available()) rs485.read();
     rs485MsgIgnored++;
@@ -269,6 +278,25 @@ void rs485ProcessIncoming() {
   rs485MsgReceived++;
 
   switch (cmd) {
+    case CMD_DISCOVER: {
+      // Only reply when in JOIN mode. Master sends to broadcast 0xFE.
+      if (!joinMode) break;  // assigned slaves silently ignore
+      // Random backoff to avoid bus collision with other JOIN-mode slaves
+      uint32_t backoff = 50 + (esp_random() % 200);  // 50..249 ms
+      Serial.printf("[JOIN] DISCOVER received, backoff %lums...\n", (unsigned long)backoff);
+      delay(backoff);
+      // Build response: MAC[6] + cls + snsrType + snsrCount + capFlags = 10 bytes
+      uint8_t mac[6] = {0,0,0,0,0,0};
+      esp_efuse_mac_get_default(mac);
+      uint8_t resp[10] = {
+        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+        CAP_CLASS_SENSOR, CAP_SENSOR_DIP, SENSOR_COUNT, CAP_FLAG_NONE
+      };
+      rs485Send(CMD_DISCOVER_RESP, resp, 10);
+      Serial.printf("[JOIN] DISCOVER_RESP sent MAC=%02X:%02X:%02X:%02X:%02X:%02X\n",
+                    mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
+      break;
+    }
     case CMD_PING: {
       uint8_t resp[4] = { CAP_CLASS_SENSOR, CAP_SENSOR_DIP, SENSOR_COUNT, CAP_FLAG_NONE };
       rs485Send(CMD_PONG, resp, 4);

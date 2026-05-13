@@ -57,6 +57,15 @@
 #define CMD_ACK          0x30
 #define CMD_ERROR        0xFF
 
+// Phase A — JOIN mode / discovery
+#define BCAST_ID         0xFE  // reserved broadcast address
+#define CMD_DISCOVER     0x40  // master → broadcast, JOIN-mode slaves reply
+#define CMD_DISCOVER_RESP 0x44 // slave → master in JOIN mode (MAC + caps)
+#define CMD_ASSIGN_ID    0x41  // master → specific MAC (for A3)
+#define CMD_IDENTIFY     0x42  // master → assigned slave to blink (for A4)
+#define CMD_RELEASE      0x43  // master → assigned slave, return to JOIN (for A4)
+#define MAX_PENDING      8     // max simultaneous JOIN-mode devices observable in one window
+
 #define CLS_VALVE   0x01
 #define CLS_SENSOR  0x02
 #define CLS_MOTOR   0x03
@@ -105,6 +114,14 @@ struct Device {
   int      failCount;
   unsigned long lastPollMs, lastSeenMs, totalOk, totalFail;
   char     name[17];  // friendly name (NVS key: dev<id>n), empty = use ID label
+};
+
+// Phase A — JOIN-mode discovery: in-RAM list of devices that replied to CMD_DISCOVER but
+// don't yet have an assigned ID. Cleared on each new discovery sweep.
+struct PendingDevice {
+  uint8_t mac[6];
+  uint8_t cls, snsrType, snsrCount, capFlags;
+  unsigned long lastSeenMs;
 };
 
 struct PumpConfig {
@@ -181,6 +198,9 @@ Device       devices[MAX_DEVICES];
 PumpConfig   pumps[MAX_PUMPS];
 Tank    tanks[MAX_TANKS];
 PumpSchedule schedules[MAX_SCHEDULES];
+PendingDevice pending[MAX_PENDING];
+int      pendingCount = 0;
+bool     discoverRequested = false;
 
 int      deviceCount = 0;
 int      pollIndex = 0;
@@ -521,6 +541,85 @@ bool sendDeviceCmd(uint8_t id, uint8_t cmd) {
   bool ok=(readResponse(id,p,pLen,RESPONSE_TIMEOUT_MS)==CMD_ACK && pLen>=1);
   if(ok) { delay(50); getStatus(id); }
   return ok;
+}
+
+// Helpers for pending list (Phase A)
+int findPendingByMac(const uint8_t mac[6]) {
+  for(int i=0;i<pendingCount;i++){
+    if(memcmp(pending[i].mac, mac, 6) == 0) return i;
+  }
+  return -1;
+}
+
+// Phase A: broadcast discovery — sends CMD_DISCOVER to BCAST_ID, listens ~600ms for replies.
+// Each reply is a JOIN-mode slave's CMD_DISCOVER_RESP with sender=BCAST_ID,
+// payload = MAC[6] + cls + snsrType + snsrCount + capFlags = 10 bytes.
+// Populates pending[] array (deduplicated by MAC).
+void discoverDevices() {
+  Serial.println("\n[DISCOVER] Broadcasting CMD_DISCOVER...");
+  pendingCount = 0;
+
+  // Broadcast
+  while (rs485.available()) rs485.read();
+  uint8_t chk = computeChecksum(BCAST_ID, CMD_DISCOVER, 0, NULL);
+  rs485SetTX();
+  rs485.write(MHDR); rs485.write(BCAST_ID); rs485.write(CMD_DISCOVER);
+  rs485.write((uint8_t)0); rs485.write(chk);
+  rs485.flush(); rs485SetRX();
+
+  // Listen window — slaves back off 50-250ms then reply; collect all
+  unsigned long windowMs = 600;
+  unsigned long start = millis();
+  uint8_t buf[32]; int bi = 0;
+
+  while (millis() - start < windowMs) {
+    while (rs485.available() > 0) {
+      buf[bi] = rs485.read();
+      bi++;
+      // Look for a complete frame: SHDR(1) ID(1) CMD(1) LEN(1) PAYLOAD(LEN) CHK(1)
+      // We expect LEN=10. Minimum frame = 14 bytes.
+      // Drop bytes before SHDR
+      if (bi >= 1 && buf[0] != SHDR) { bi = 0; continue; }
+      if (bi >= 14) {
+        uint8_t fromId = buf[1], cmd = buf[2], payLen = buf[3];
+        if (fromId == BCAST_ID && cmd == CMD_DISCOVER_RESP && payLen == 10) {
+          uint8_t rxChk = buf[4+10];
+          uint8_t calc = computeChecksum(fromId, cmd, payLen, &buf[4]);
+          if (rxChk == calc) {
+            uint8_t mac[6];
+            memcpy(mac, &buf[4], 6);
+            // Dedupe by MAC
+            if (findPendingByMac(mac) < 0 && pendingCount < MAX_PENDING) {
+              PendingDevice &pd = pending[pendingCount++];
+              memcpy(pd.mac, mac, 6);
+              pd.cls       = buf[4+6];
+              pd.snsrType  = buf[4+7];
+              pd.snsrCount = buf[4+8];
+              pd.capFlags  = buf[4+9];
+              pd.lastSeenMs = millis();
+              Serial.printf("[DISCOVER] Found %02X:%02X:%02X:%02X:%02X:%02X cls=%s snsrCount=%d\n",
+                mac[0],mac[1],mac[2],mac[3],mac[4],mac[5], clsName(pd.cls), pd.snsrCount);
+            } else if (pendingCount >= MAX_PENDING) {
+              Serial.println("[DISCOVER] pending[] full, ignoring further");
+            }
+          } else {
+            Serial.println("[DISCOVER] bad checksum, skipping frame");
+          }
+          // Slide to next: drop the consumed frame
+          int frameLen = 5 + payLen;  // SHDR+ID+CMD+LEN+payload+CHK
+          for (int k = frameLen; k < bi; k++) buf[k - frameLen] = buf[k];
+          bi -= frameLen;
+        } else {
+          // Not a discover response — slide one byte and keep looking for SHDR
+          for (int k = 1; k < bi; k++) buf[k - 1] = buf[k];
+          bi--;
+        }
+      }
+    }
+    // Yield briefly so we don't starve mvs.handle in case master is loaded
+    delay(5);
+  }
+  Serial.printf("[DISCOVER] Done. %d pending devices.\n\n", pendingCount);
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -1203,6 +1302,13 @@ void processSerial(String cmd) {
   Serial.print("\n> "); Serial.println(cmd);
 
   if(l=="scan"){scanBus();return;}
+  if(l=="discover"){discoverDevices();
+    Serial.printf("  Pending devices: %d\n",pendingCount);
+    for(int i=0;i<pendingCount;i++){PendingDevice&pd=pending[i];
+      Serial.printf("  %d: %02X:%02X:%02X:%02X:%02X:%02X %s snsr=%d\n",i,
+        pd.mac[0],pd.mac[1],pd.mac[2],pd.mac[3],pd.mac[4],pd.mac[5],
+        clsName(pd.cls),pd.snsrCount);}
+    return;}
   if(l=="list"){
     for(int i=0;i<MAX_DEVICES;i++){if(!devices[i].active)continue;Device&d=devices[i];
     Serial.printf("  %2d: %-7s %s pct=%d st=%d\n",d.id,clsName(d.cls),d.online?"ON":"OFF",d.confirmedPct,d.stateVal);}return;}
@@ -1480,6 +1586,31 @@ void setup() {
     sendJSON(srv,200,"{\"ok\":true}");
   });
 
+  // Phase A: discovery — trigger a broadcast sweep or return current pending list
+  mvs.addEndpoint("/mdiscover",[&](){
+    WebServer*srv=mvs.getServer();
+    if(srv->hasArg("action") && srv->arg("action")=="trigger"){
+      discoverRequested=true;
+      sendJSON(srv,200,"{\"status\":\"discovering\"}");
+      return;
+    }
+    // Return pending list as JSON
+    String j="{\"pending\":[";
+    for(int i=0;i<pendingCount;i++){
+      if(i)j+=",";
+      PendingDevice&pd=pending[i];
+      char macStr[18];
+      snprintf(macStr,sizeof(macStr),"%02X:%02X:%02X:%02X:%02X:%02X",
+        pd.mac[0],pd.mac[1],pd.mac[2],pd.mac[3],pd.mac[4],pd.mac[5]);
+      j+="{\"mac\":\""+String(macStr)+"\",\"cls\":"+String(pd.cls);
+      j+=",\"snsrType\":"+String(pd.snsrType)+",\"snsrCount\":"+String(pd.snsrCount);
+      j+=",\"flags\":"+String(pd.capFlags)+"}";
+    }
+    j+="],\"count\":"+String(pendingCount);
+    j+=",\"discovering\":"+String(discoverRequested?"true":"false")+"}";
+    sendJSON(srv,200,j);
+  });
+
   // WiFi STA — non-blocking: check serial during connect attempt
   Serial.println("Connecting to WiFi (serial commands work during wait)...");
   if(mvs.hasSavedWiFi()) {
@@ -1526,6 +1657,7 @@ void loop() {
   if(!mvsota.isUpdating()) mvsota.handle();
 
   if(scanRequested){scanRequested=false;scanBus();}
+  if(discoverRequested){discoverRequested=false;discoverDevices();}
 
   runPoll();
   evaluateRules();

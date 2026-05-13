@@ -152,11 +152,13 @@ select,input[type=number]{padding:6px 10px;border-radius:6px;border:1px solid #4
     <button class="tab" onclick="showTab(1)">Rules</button>
     <button class="tab" onclick="showTab(2)">Pumps</button>
     <button class="tab" onclick="showTab(3)">Schedules</button>
+    <button class="tab" onclick="showTab(4)">Devices</button>
   </div>
   <div id="page0"></div>
   <div id="page1" style="display:none"></div>
   <div id="page2" style="display:none"></div>
   <div id="page3" style="display:none"></div>
+  <div id="page4" style="display:none"></div>
 </div>
 <script>
 var base='',D=null,R=null,tab=0,devName='';
@@ -198,7 +200,8 @@ function bc(p){return p>=75?'#16a34a':p>=50?'#f59e0b':p>=25?'#ea580c':'#dc2626'}
 function fmt(s){if(!s)return'0s';if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';return Math.floor(s/3600)+'h '+Math.floor((s%3600)/60)+'m'}
 
 function showTab(n){tab=n;cfgRendered=false;document.querySelectorAll('.tab').forEach((t,i)=>{t.className='tab'+(i==n?' active':'')});
-for(var i=0;i<4;i++)document.getElementById('page'+i).style.display=i==n?'':'none';render();}
+for(var i=0;i<5;i++)document.getElementById('page'+i).style.display=i==n?'':'none';render();
+if(n==4)refreshDevicesTab();}
 
 function devOpts(cls){var o='<option value="0">None</option>';if(!D||!D.devices)return o;
 D.devices.forEach(d=>{if(!cls||d.cls==cls)o+='<option value="'+d.id+'">ID:'+d.id+' '+(CLS[d.cls]||'?')+'</option>';});return o;}
@@ -821,6 +824,81 @@ function nameEditBlur(el){
     else if(kind==='pump' && R&&R.pumps&&R.pumps[key]) R.pumps[key].n=name;
     else if(kind==='dev' && D&&D.devices){ for(var i=0;i<D.devices.length;i++){if(D.devices[i].id==key){D.devices[i].n=name;break;}} }
   }).catch(function(){}); }
+}
+
+// ── Phase A2: Devices tab ────────────────────────────────────
+var pendingDevs=[],lastDiscoverMs=0,discoverPolling=false;
+function refreshDevicesTab(){
+  // Initial render + fetch pending list
+  renderDevicesTab();
+  fetchPending();
+}
+function fetchPending(){
+  api('/mdiscover').then(function(r){
+    pendingDevs=r.pending||[];
+    discoverPolling=!!r.discovering;
+    renderDevicesTab();
+    if(discoverPolling){setTimeout(fetchPending,800);}  // poll while master is mid-discovery
+  }).catch(function(){pendingDevs=[];renderDevicesTab();});
+}
+function triggerDiscover(){
+  discoverPolling=true;renderDevicesTab();
+  api('/mdiscover?action=trigger').then(function(){
+    // Master accepts the request immediately and runs it in the loop; poll for results
+    setTimeout(fetchPending,1500);
+  }).catch(function(){discoverPolling=false;renderDevicesTab();});
+}
+function clsLabel(c){if(c==1)return'Valve';if(c==2)return'Sensor';if(c==3)return'Motor';return'?';}
+function snsrLabel(p){if(!p.snsrType)return'';if(p.snsrType==1)return'DIP×'+p.snsrCount;if(p.snsrType==2)return'US';return'';}
+function renderDevicesTab(){
+  var page=document.getElementById('page4');if(!page)return;
+  var h='';
+  // Toolbar
+  h+='<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;flex-wrap:wrap">';
+  h+='<button class="btn bb" onclick="triggerDiscover()"'+(discoverPolling?' disabled style="opacity:0.5"':'')+'>'+(discoverPolling?'⏳ Discovering...':'⌕ Discover New Devices')+'</button>';
+  h+='<button class="btn bgy" onclick="fetchPending()">↻ Refresh</button>';
+  h+='<span style="font-size:11px;color:#94a3b8">Find devices in JOIN mode on the bus. Hold GPIO0 on a slave for 5s to put it in JOIN.</span>';
+  h+='</div>';
+
+  // My Devices (assigned)
+  h+='<div class="section">MY DEVICES ('+((D&&D.devices)?D.devices.length:0)+')</div>';
+  if(!D||!D.devices||!D.devices.length){
+    h+='<div style="color:#64748b;font-size:12px;padding:10px">No devices yet. Click Discover to find new devices on the bus.</div>';
+  } else {
+    h+='<div class="dash-grid">';
+    D.devices.forEach(function(v){
+      h+='<div class="dev" style="padding-bottom:12px">';
+      h+='<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">';
+      h+='<div style="flex:1;min-width:0">';
+      h+='<div style="font-size:16px;font-weight:700;color:#e2e8f0">'+(v.n||('ID '+v.id))+'</div>';
+      h+='<div class="name-sub" style="margin-top:3px"><span class="name-id-tag">ID '+v.id+'</span> <span class="badge '+(v.cls==1?'b-vlv':v.cls==3?'b-mtr':'b-snr')+'">'+clsLabel(v.cls)+'</span>';
+      if(v.snsrType>0)h+=' <span class="badge b-snr">'+snsrLabel(v)+'</span>';
+      h+='</div></div>';
+      h+='<span class="badge '+(v.online?'b-on':'b-off')+'">'+(v.online?'ONLINE':'OFFLINE')+'</span>';
+      h+='</div></div>';
+    });
+    h+='</div>';
+  }
+
+  // Pending devices (in JOIN mode)
+  h+='<div class="section" style="margin-top:14px">PENDING DEVICES ('+pendingDevs.length+')</div>';
+  if(!pendingDevs.length){
+    h+='<div style="color:#64748b;font-size:12px;padding:10px">No pending devices. '+(discoverPolling?'Searching the bus...':'Click Discover to scan.')+'</div>';
+  } else {
+    h+='<div class="dash-grid">';
+    pendingDevs.forEach(function(p){
+      h+='<div class="dev" style="padding-bottom:12px;border:1px dashed #3b82f6">';
+      h+='<div style="font-size:14px;font-weight:700;color:#60a5fa">⌕ Unassigned '+clsLabel(p.cls)+'</div>';
+      h+='<div class="name-sub" style="margin-top:3px"><span class="name-id-tag" style="background:#1e3a8a">'+p.mac+'</span>';
+      if(p.snsrType>0)h+=' <span class="badge b-snr">'+snsrLabel(p)+'</span>';
+      h+='</div>';
+      h+='<div style="margin-top:8px;font-size:11px;color:#94a3b8">A3 will add Assign / Replace buttons here.</div>';
+      h+='</div>';
+    });
+    h+='</div>';
+  }
+
+  page.innerHTML=h;
 }
 
 window.onload=function(){var s=localStorage.getItem('sf_host');var n=localStorage.getItem('sf_name');
